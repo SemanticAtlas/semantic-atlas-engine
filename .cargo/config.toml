@@ -1,0 +1,3 @@
+[target.wasm32-unknown-unknown]
+# WASM SIMD: Chromium, Firefox, Safari / iOS 16.4 and later.
+rustflags = ["-C", "target-feature=+simd128"]

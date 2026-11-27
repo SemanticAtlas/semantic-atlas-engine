@@ -1,0 +1,108 @@
+<!-- README.md -->
+
+# Semantic Atlas engine
+
+The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). It is compiled:
+
+- to **WebAssembly**, for the Obsidian plugin (desktop and mobile) and progressive-web-office, through the npm package `@semanticatlas/engine` (folder [`npm/`](npm));
+- to **native code**, for future command-line tools, from the same sources.
+
+It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
+
+> **Status: early development, not published yet.** Available today: CSR sparse graphs (build from triplets, transpose, symmetrize) and the seeded random generator. The WebAssembly module is about 42 KB (16 KB gzipped).
+
+## Principles
+
+- **The same results everywhere.** Every random step takes a seed, and the generator gives exactly the same sequence as the TypeScript one. Floating-point sums follow a fixed order.
+- **No network, no imports.** The WebAssembly module imports nothing. The host passes its bytes in, so it works offline and under a strict CSP (`'wasm-unsafe-eval'`).
+- **Plain C ABI**, no generated glue: see [docs/ABI.md](docs/ABI.md).
+- **Reproducible build**: two clean builds give the same `engine.wasm` (checked in CI).
+
+## Usage (TypeScript)
+
+```ts
+import { loadEngine } from '@semanticatlas/engine';
+
+const engine = await loadEngine(wasmBytes); // ArrayBuffer or WebAssembly.Module
+const m = engine.csrFromTriplets(3, Uint32Array.of(0, 0, 2), Uint32Array.of(1, 1, 0), Float32Array.of(2, 1, 1));
+engine.symmetrize(m);
+```
+
+## Development
+
+Requires Rust (the toolchain is pinned in `rust-toolchain.toml`, with the `wasm32-unknown-unknown` target), Node.js 22.12 or later, and [just](https://github.com/casey/just).
+
+```sh
+just install
+just check   # fmt, clippy (native and wasm), Rust tests, wasm build, loader tests, reproducibility, llms.txt
+```
+
+## License
+
+[MIT](LICENSE) © Sébastien Celles.
+
+
+<!-- CHANGELOG.md -->
+
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `graph::Csr`: weighted sparse matrices in CSR form, built from triplets (duplicates summed in a fixed order, inputs validated), `transpose`, `symmetrize` (self-loops removed), `total_weight`.
+- `rng::Rng`: xoshiro128** seeded with splitmix32, giving the same sequence as the TypeScript generator of `@semanticatlas/core`; unbiased bounded integers, floats, shuffle, saved state.
+- WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 42 KB.
+- npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes, with cross-language tests.
+
+
+<!-- docs/ABI.md -->
+
+# WebAssembly ABI (version 1)
+
+The module exports plain C functions and its `memory`. It imports nothing. It is single-threaded.
+
+## Conventions
+
+- Inputs: the host allocates memory with `sa_alloc(bytes)` (8-byte aligned), copies its typed arrays in, calls the function, then frees the memory with `sa_free(ptr, bytes)`, giving the same size.
+- Results stay behind **handles** (`u32`). `0` means failure. The UTF-8 message of the last failure is at `sa_last_error_ptr()`, with length `sa_last_error_len()`.
+- The pointers returned by the accessors are valid until the handle is dropped. Any call may grow the memory, so the host creates its typed-array views just before reading, and copies the data out.
+- `sa_abi_version()` returns `1`. The loader refuses any other version.
+
+## Functions
+
+| Function | Role |
+|---|---|
+| `sa_abi_version() -> u32` | ABI version |
+| `sa_alloc(bytes) -> ptr`, `sa_free(ptr, bytes)` | Memory for inputs and outputs |
+| `sa_last_error_ptr() -> ptr`, `sa_last_error_len() -> usize` | Message of the last failure |
+| `sa_csr_from_triplets(n, rows, cols, vals, m) -> handle` | CSR matrix from `m` triplets (`u32`, `u32`, `f32`) |
+| `sa_csr_transpose(h) -> handle`, `sa_csr_symmetrize(h) -> handle` | New matrix derived from `h` |
+| `sa_csr_n(h)`, `sa_csr_nnz(h)` | Number of rows and of entries |
+| `sa_csr_offsets(h)`, `sa_csr_targets(h)`, `sa_csr_weights(h)` | Pointers to the `n + 1` offsets, the `nnz` targets and the `nnz` weights |
+| `sa_csr_drop(h)` | Releases a matrix |
+| `sa_rng_fill(seed, out, len)` | First `len` outputs of the generator (cross-language checks) |
+
+
+<!-- docs/ARCHITECTURE.md -->
+
+# Architecture
+
+| Crate or folder | Role |
+|---|---|
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng` |
+| `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
+| `npm/` | Package `@semanticatlas/engine`: TypeScript loader and the built `engine.wasm` |
+
+Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, Barnes-Hut force physics, and embedding inference. See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+
+## Build settings
+
+- `opt-level = "s"`, `lto`, `codegen-units = 1`, `panic = "abort"`, `strip`: a small, deterministic module.
+- `+simd128` on the WebAssembly target (Chromium, Firefox, Safari and iOS 16.4 or later).
+- The toolchain is pinned (`rust-toolchain.toml`), and `Cargo.lock` is committed.

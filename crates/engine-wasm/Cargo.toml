@@ -1,0 +1,19 @@
+[package]
+name = "semantic-atlas-engine-wasm"
+description = "WebAssembly bindings (plain C ABI) of the Semantic Atlas engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+semantic-atlas-engine = { path = "../engine" }

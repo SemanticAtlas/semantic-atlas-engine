@@ -1,0 +1,31 @@
+name: CI
+
+on:
+    push:
+        branches: ['**']
+    pull_request:
+        branches: ['**']
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Rust toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+                  cache: 'npm'
+                  cache-dependency-path: npm/package-lock.json
+            - run: cargo fmt --all --check
+            - run: cargo clippy --locked --all-targets -- -D warnings
+            - run: cargo clippy --locked --target wasm32-unknown-unknown -p semantic-atlas-engine-wasm -- -D warnings
+            - run: cargo test --locked
+            - run: ./scripts/build-wasm.sh
+            - run: cd npm && npm ci && npm run typecheck && npm test && npm run build
+            - run: ./scripts/check-reproducible.sh
+            - name: llms.txt is up to date
+              run: |
+                  node scripts/build-llms.mjs
+                  git diff --exit-code -- llms.txt llms-full.txt

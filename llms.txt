@@ -1,0 +1,10 @@
+# Semantic Atlas engine
+
+> semantic-atlas-engine: the Rust compute engine of Semantic Atlas (graphs, nearest neighbours, clustering, projections, physics, embeddings), compiled to WebAssembly for browsers, workers and mobile WebViews, and to native code.
+
+## Documentation
+
+- [Semantic Atlas engine](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/README.md): The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). It is compiled:
+- [Changelog](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/CHANGELOG.md): All notable changes to this project are documented in this file.
+- [WebAssembly ABI (version 1)](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ABI.md): The module exports plain C functions and its `memory`. It imports nothing. It is single-threaded.
+- [Architecture](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ARCHITECTURE.md): Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, Barnes-Hut force physics, and embedding inference. See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
