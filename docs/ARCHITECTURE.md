@@ -2,7 +2,7 @@
 
 | Crate or folder | Role |
 |---|---|
-| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation) |
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), and the measures ([METRICS.md](METRICS.md)): `knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette` |
 | `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
 | `crates/embed` | Embedding inference: BERT and ModernBERT encoders, GGUF and safetensors loading, the Q8_0 x Q8 kernel ([EMBEDDINGS.md](EMBEDDINGS.md)) |
 | `crates/embed-wasm` | `embed.wasm`, a separate module with its own C ABI, loaded only by an embedding worker |
@@ -22,7 +22,18 @@ Nodes start on a phyllotaxis spiral, which is deterministic. The seed only drive
 
 Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
 
-Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+## Measures (`knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette`)
+
+Definitions, complexity, limits and references are in [METRICS.md](METRICS.md). Design points:
+
+- **Exact kNN** visits every pair once by blocks (32 query rows x 128 candidate rows, 2 x 4 tiles of dot products) and offers each similarity to both rows' bounded sorted lists. The dot product has one fixed order, computed with `simd128` in WebAssembly, SSE2 natively, or a portable path, all bit-identical, so `s_ij == s_ji` and the lists are the same on every platform. The `NeighbourSearch` trait is where an approximate index (HNSW) will plug in; every downstream measure takes the lists or a CSR.
+- **Hubness corrections** re-rank a candidate kNN graph (about `3k` candidates per node) by the corrected weight and keep `k`: with only `k` candidates a correction could merely reorder the lists.
+- **Centralities** follow networkx 2.8.8 (PageRank stopping rule, betweenness rescaling, sampled sources scaled by `n / k`) and are checked against its values; the depth-first searches (articulation points, bridges) use an explicit stack.
+- **Silhouette** uses the identity `mean over C of (1 - u_i . u_j) = 1 - u_i . (sum over C of u_j) / |C|`, exact in O(n K d).
+- Connected components live in their own module (`connected`) so that they can be merged with another components routine.
+- The C ABI of the measures is in `crates/engine-wasm/src/metrics.rs` and the TypeScript wrappers in `npm/src/metrics.ts`.
+
+Planned modules: HNSW nearest neighbours, Leiden with consensus, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
 
 ## Build settings
 

@@ -78,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `structure`: k-core numbers, articulation points and bridges (iterative depth-first search); `connected`: connected components.
 - `roles`: participation coefficient, within-module degree z-score and the roles R1 to R7 of Guimera and Amaral (2005), with a core / connector / peripheral simplification.
 - `silhouette`: cosine silhouette per node, per cluster and overall, exact in O(n K d) through cluster sums, or for a seeded sample of nodes.
+- C ABI of these measures in `engine.wasm` (still ABI version 1) and their TypeScript wrappers (`knnGraph`, `similarityCentiles`, `nearDuplicates`, `hubness`, `correctHubs`, `degrees`, `pagerank`, `betweenness`, `coreNumbers`, `articulationPoints`, `bridges`, `roles`, `silhouette`, `isolation`, `defaultK`), with loader tests against the networkx references and the native results (bit for bit).
 - `docs/METRICS.md`: definition, input, complexity, validity and reference of every measure.
 - networkx 2.8.8 reference values (`scripts/make-graph-references.py`, committed JSON fixture) and a native fixture of every measure on one small case.
 
@@ -150,6 +151,37 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_sim_reheat(h, alpha)` | Sets the temperature |
 | `sa_sim_drop(h)` | Releases a simulation |
 
+## Graph and vector measures (`engine.wasm`, ABI version 1)
+
+Added in version 1 (functions only, nothing changed). Definitions, cost and limits: [METRICS.md](METRICS.md). Output arrays are allocated by the host with `sa_alloc` and written by the call; functions returning a count return `-1` on failure, the others `0`, with the message at `sa_last_error_ptr()`. Matrices are CSR handles (`sa_csr_*`); undirected graphs are symmetric matrices.
+
+| Function | Role |
+|---|---|
+| `sa_knn_default_k(n) -> u32` | `round(sqrt(n))` clamped to `[5, 15]` |
+| `sa_knn_new(vectors, n, dims, k, path) -> handle` | Exact kNN lists of `n x dims` `f32` vectors (L2-normalised; cosine = dot product), `k` capped at `n - 1`. `path` 0: fastest kernel (`simd128`), 1: portable (same bits) |
+| `sa_knn_n(h)`, `sa_knn_k(h)` | Nodes and neighbours per node (0 for an unknown handle) |
+| `sa_knn_ids(h)`, `sa_knn_sims(h)` | Pointers to the `n * k` neighbour indices (`u32`) and similarities (`f32`), row by row, most similar first, ties by lower index |
+| `sa_knn_directed(h) -> csr` | Directed kNN graph, weights = similarities |
+| `sa_knn_symmetric(h, mode) -> csr` | Symmetric kNN graph: `mode` 0 union (`max`), 1 mutual (`min`) |
+| `sa_knn_drop(h)` | Releases kNN lists |
+| `sa_similarity_sample(vectors, n, dims, pairs, seed, out_sample, out_centiles) -> count` | Sorted similarities of `pairs` random pairs (all pairs when there are at most `pairs`) into `out_sample` (room for `pairs` `f32`), centiles 0 to 100 into `out_centiles` (101 `f64`); returns the sample size |
+| `sa_similarity_centile_of(sample, len, sims, m, out) -> 1/0` | Centiles (mid-rank, `f64` in `[0, 100]`) of `m` similarities against a sorted sample |
+| `sa_near_duplicates(knn, sample, len, centile, floor, out_threshold) -> csr` | Pairs of the directed kNN graph `knn` with similarity at least `max(floor, quantile(centile / 100))`: one entry `a -> b`, `a < b`, per pair, weight = similarity; writes the threshold (`f32`) |
+| `sa_isolation(knn, out) -> 1/0` | `1 - nearest similarity` of each row (`n` `f32`) |
+| `sa_hubness(csr, k, out_counts, out_stats) -> 1/0` | k-occurrence of the best `k` entries of each row (`k = 0`: whole rows) (`n` `u32`), and `skewness, mean, std, max, antihubs` (5 `f64`) |
+| `sa_correct_hubs(csr, k, method, symmetric) -> csr` | Hubness correction of a candidate kNN graph, `k` kept per node: `method` 0 mutual, 1 shared neighbours, 2 local scaling; the symmetric graph if `symmetric` is 1, the corrected directed lists if 0 |
+| `sa_degrees(csr, in_degree, out_degree, in_strength, out_strength) -> 1/0` | `n` `u32`, `n` `u32`, `n` `f64`, `n` `f64` |
+| `sa_pagerank(csr, damping, tolerance, max_iterations, weighted, personalization, out) -> iterations` | Scores (`n` `f64`); `personalization` points to `n` `f64` or is 0 (uniform); returns the iterations, `-1` on failure or no convergence |
+| `sa_betweenness(csr, flags, sources, seed, out) -> 1/0` | `n` `f64`. `flags`: 1 weighted (weights are lengths, > 0), 2 normalised, 4 directed (otherwise the matrix must be symmetric). `sources` 0: exact, otherwise that many sampled sources (scaled by `n / sources`) |
+| `sa_core_numbers(csr, out) -> 1/0` | Core numbers of the undirected pattern (`n` `u32`) |
+| `sa_articulation_points(csr, out) -> count` | Sorted articulation points into `out` (room for `n` `u32`) |
+| `sa_bridges(csr, out) -> count` | Bridges as `(a, b)` pairs, `a < b`, sorted, into `out` (room for `2 (n - 1)` `u32`) |
+| `sa_metrics_components(csr, out) -> count` | Connected components of the undirected pattern: labels (`n` `u32`), numbered by smallest node; returns their number |
+| `sa_roles(csr, labels, weighted, out_p, out_z, out_roles, out_simple) -> 1/0` | Participation and within-module z-score (`n` `f64` each), role 1 to 7 (R1 to R7) and simplified role (0 core, 1 connector, 2 peripheral) (`n` `u8` each) for `labels` (`n` `u32`) |
+| `sa_silhouette(vectors, n, dims, labels, sample, seed, out_nodes, out_values, out_clusters, out_sizes, out_mean) -> count` | Cosine silhouette for `labels` (`n` `u32`, `c = max + 1` cluster ids). `sample` 0: every node, otherwise that many seeded nodes. Writes the evaluated nodes (`u32`) and values (`f64`) (room for `n`), per-cluster means (`f64`) and evaluated sizes (`u32`) (`c` each) and the overall mean (`f64`); returns the number of evaluated nodes |
+
+The TypeScript loader wraps them in the `Engine` object (`npm/src/metrics.ts`): `defaultK`, `knnGraph(vectors, n, dims, k?, { symmetrize, portable })`, `similarityCentiles(vectors, n, dims, { pairs, seed })` (with `centileOf` and `centilesOf`), `nearDuplicates(knn, distribution, { centile, floor })`, `hubness(graph, k?)`, `correctHubs(candidates, k, 'mutual' | 'snn' | 'localScaling')`, `degrees`, `pagerank(graph, { damping, tolerance, maxIterations, weighted, personalization })`, `betweenness(graph, { weighted, normalized, directed, sources, seed })`, `coreNumbers`, `articulationPoints`, `bridges`, `roles(graph, labels, { weighted })`, `silhouette(vectors, n, dims, labels, { sample, seed })`, `isolation(knn)`. Functions taking a kNN graph accept the `KnnGraph` returned by `knnGraph` (its directed matrix is used) or a `CsrMatrix`.
+
 ## Embedding module (`embed.wasm`, ABI version 1)
 
 A separate module, loaded only by an embedding worker (`loadEmbedder` in `@semanticatlas/engine/embed`). Same conventions as above: plain C functions, its `memory`, no imports, single-threaded, `sa_alloc` / `sa_free` for inputs, handles with `0` for failure and the message at `sa_last_error_ptr()` / `sa_last_error_len()`. `sa_embed_abi_version()` returns `1`; the loader refuses any other version, and a module without this export (such as `engine.wasm`).
@@ -179,7 +211,7 @@ A trap (out of memory, or a bug) leaves the instance unusable: the worker should
 
 | Crate or folder | Role |
 |---|---|
-| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation) |
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), and the measures ([METRICS.md](METRICS.md)): `knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette` |
 | `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
 | `crates/embed` | Embedding inference: BERT and ModernBERT encoders, GGUF and safetensors loading, the Q8_0 x Q8 kernel ([EMBEDDINGS.md](EMBEDDINGS.md)) |
 | `crates/embed-wasm` | `embed.wasm`, a separate module with its own C ABI, loaded only by an embedding worker |
@@ -199,7 +231,18 @@ Nodes start on a phyllotaxis spiral, which is deterministic. The seed only drive
 
 Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
 
-Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+## Measures (`knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette`)
+
+Definitions, complexity, limits and references are in [METRICS.md](METRICS.md). Design points:
+
+- **Exact kNN** visits every pair once by blocks (32 query rows x 128 candidate rows, 2 x 4 tiles of dot products) and offers each similarity to both rows' bounded sorted lists. The dot product has one fixed order, computed with `simd128` in WebAssembly, SSE2 natively, or a portable path, all bit-identical, so `s_ij == s_ji` and the lists are the same on every platform. The `NeighbourSearch` trait is where an approximate index (HNSW) will plug in; every downstream measure takes the lists or a CSR.
+- **Hubness corrections** re-rank a candidate kNN graph (about `3k` candidates per node) by the corrected weight and keep `k`: with only `k` candidates a correction could merely reorder the lists.
+- **Centralities** follow networkx 2.8.8 (PageRank stopping rule, betweenness rescaling, sampled sources scaled by `n / k`) and are checked against its values; the depth-first searches (articulation points, bridges) use an explicit stack.
+- **Silhouette** uses the identity `mean over C of (1 - u_i . u_j) = 1 - u_i . (sum over C of u_j) / |C|`, exact in O(n K d).
+- Connected components live in their own module (`connected`) so that they can be merged with another components routine.
+- The C ABI of the measures is in `crates/engine-wasm/src/metrics.rs` and the TypeScript wrappers in `npm/src/metrics.ts`.
+
+Planned modules: HNSW nearest neighbours, Leiden with consensus, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
 
 ## Build settings
 
@@ -346,7 +389,7 @@ Conventions shared by all measures:
 
 - A graph is a CSR matrix (`graph::Csr`): row `i` holds the links `i -> j`. An undirected graph is a symmetric matrix (both directions stored). Where a measure needs an undirected graph and only uses the pattern (k-core, articulation points, bridges, components), the pattern is symmetrised first: `i - j` exists when `i -> j` or `j -> i` is stored; weights and self-loops are ignored.
 - Vectors are `n x d` `f32` values, row by row. The cosine similarity of L2-normalised vectors is their dot product; the embedding models of the engine return normalised vectors.
-- Every random step takes a seed (`rng::Rng`), so results are reproducible; the native results of every measure on one small case are pinned in `crates/engine/tests/fixtures/metrics-native.json`.
+- Every random step takes a seed (`rng::Rng`), so results are reproducible, and native and WebAssembly results are identical bit for bit: the native results of every measure on one small case (`crates/engine/tests/fixtures/metrics-native.json`) are compared with `engine.wasm` by the loader tests.
 - Values are computed in `f64` (similarities and kNN weights in `f32`), in a fixed order.
 
 Reference values: `scripts/make-graph-references.py` (networkx 2.8.8) writes `crates/engine/tests/fixtures/graph-references.json`: Zachary's karate club (weighted, with its two clubs as partition), a directed graph with dangling nodes and an isolated node, a weighted graph with tied shortest paths, a weighted directed graph, a path, a star, two triangles joined by a bridge, a disconnected graph, and two random graphs.
@@ -363,7 +406,7 @@ Reference values: `scripts/make-graph-references.py` (networkx 2.8.8) writes `cr
 - **Algorithm**: every pair `i < j` once, by blocks of 32 query rows x 128 candidate rows, with 2 x 4 tiles of dot products; the similarity is offered to both rows' bounded sorted lists. Each dot product has one fixed order (four lane sums over coordinates `4t + l`, reduced as `(l0 + l1) + (l2 + l3)`, then the remaining coordinates), computed with WebAssembly `simd128` (`f32x4`), SSE2 natively, or a portable path: all give the same bits, so `s_ij == s_ji` exactly and the lists do not depend on the platform.
 - **Complexity**: O(n^2 d) time, O(n k) memory.
 - **Validity**: exact. The quadratic cost limits it to some tens of thousands of nodes; an approximate index (HNSW) can implement the `NeighbourSearch` trait later, and every measure below takes lists or a CSR, not the search.
-- **Tests**: equality with a naive O(n^2) search on random data with many exact ties (proptest, every compiled path), bit-for-bit symmetry of the dot product, determinism.
+- **Tests**: equality with a naive O(n^2) search on random data with many exact ties (proptest, every compiled path), bit-for-bit symmetry of the dot product, determinism, the naive search re-implemented in JavaScript against `engine.wasm`.
 
 ### Similarity distribution (`similarity::SimilarityDistribution`)
 

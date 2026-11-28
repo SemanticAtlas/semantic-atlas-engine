@@ -6,7 +6,7 @@ Conventions shared by all measures:
 
 - A graph is a CSR matrix (`graph::Csr`): row `i` holds the links `i -> j`. An undirected graph is a symmetric matrix (both directions stored). Where a measure needs an undirected graph and only uses the pattern (k-core, articulation points, bridges, components), the pattern is symmetrised first: `i - j` exists when `i -> j` or `j -> i` is stored; weights and self-loops are ignored.
 - Vectors are `n x d` `f32` values, row by row. The cosine similarity of L2-normalised vectors is their dot product; the embedding models of the engine return normalised vectors.
-- Every random step takes a seed (`rng::Rng`), so results are reproducible; the native results of every measure on one small case are pinned in `crates/engine/tests/fixtures/metrics-native.json`.
+- Every random step takes a seed (`rng::Rng`), so results are reproducible, and native and WebAssembly results are identical bit for bit: the native results of every measure on one small case (`crates/engine/tests/fixtures/metrics-native.json`) are compared with `engine.wasm` by the loader tests.
 - Values are computed in `f64` (similarities and kNN weights in `f32`), in a fixed order.
 
 Reference values: `scripts/make-graph-references.py` (networkx 2.8.8) writes `crates/engine/tests/fixtures/graph-references.json`: Zachary's karate club (weighted, with its two clubs as partition), a directed graph with dangling nodes and an isolated node, a weighted graph with tied shortest paths, a weighted directed graph, a path, a star, two triangles joined by a bridge, a disconnected graph, and two random graphs.
@@ -23,7 +23,7 @@ Reference values: `scripts/make-graph-references.py` (networkx 2.8.8) writes `cr
 - **Algorithm**: every pair `i < j` once, by blocks of 32 query rows x 128 candidate rows, with 2 x 4 tiles of dot products; the similarity is offered to both rows' bounded sorted lists. Each dot product has one fixed order (four lane sums over coordinates `4t + l`, reduced as `(l0 + l1) + (l2 + l3)`, then the remaining coordinates), computed with WebAssembly `simd128` (`f32x4`), SSE2 natively, or a portable path: all give the same bits, so `s_ij == s_ji` exactly and the lists do not depend on the platform.
 - **Complexity**: O(n^2 d) time, O(n k) memory.
 - **Validity**: exact. The quadratic cost limits it to some tens of thousands of nodes; an approximate index (HNSW) can implement the `NeighbourSearch` trait later, and every measure below takes lists or a CSR, not the search.
-- **Tests**: equality with a naive O(n^2) search on random data with many exact ties (proptest, every compiled path), bit-for-bit symmetry of the dot product, determinism.
+- **Tests**: equality with a naive O(n^2) search on random data with many exact ties (proptest, every compiled path), bit-for-bit symmetry of the dot product, determinism, the naive search re-implemented in JavaScript against `engine.wasm`.
 
 ### Similarity distribution (`similarity::SimilarityDistribution`)
 

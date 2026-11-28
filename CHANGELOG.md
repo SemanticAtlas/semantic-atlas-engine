@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `structure`: k-core numbers, articulation points and bridges (iterative depth-first search); `connected`: connected components.
 - `roles`: participation coefficient, within-module degree z-score and the roles R1 to R7 of Guimera and Amaral (2005), with a core / connector / peripheral simplification.
 - `silhouette`: cosine silhouette per node, per cluster and overall, exact in O(n K d) through cluster sums, or for a seeded sample of nodes.
+- C ABI of these measures in `engine.wasm` (still ABI version 1) and their TypeScript wrappers (`knnGraph`, `similarityCentiles`, `nearDuplicates`, `hubness`, `correctHubs`, `degrees`, `pagerank`, `betweenness`, `coreNumbers`, `articulationPoints`, `bridges`, `roles`, `silhouette`, `isolation`, `defaultK`), with loader tests against the networkx references and the native results (bit for bit).
 - `docs/METRICS.md`: definition, input, complexity, validity and reference of every measure.
 - networkx 2.8.8 reference values (`scripts/make-graph-references.py`, committed JSON fixture) and a native fixture of every measure on one small case.
 
