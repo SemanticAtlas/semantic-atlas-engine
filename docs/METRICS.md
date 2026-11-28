@@ -21,7 +21,7 @@ Reference values: `scripts/make-graph-references.py` (networkx 2.8.8) writes `cr
 - **Default k**: `round(sqrt(n))` clamped to `[5, 15]` (`knn::default_k`).
 - **Input**: L2-normalised vectors. With other vectors the measure is the dot product, not the cosine.
 - **Algorithm**: every pair `i < j` once, by blocks of 32 query rows x 128 candidate rows, with 2 x 4 tiles of dot products; the similarity is offered to both rows' bounded sorted lists. Each dot product has one fixed order (four lane sums over coordinates `4t + l`, reduced as `(l0 + l1) + (l2 + l3)`, then the remaining coordinates), computed with WebAssembly `simd128` (`f32x4`), SSE2 natively, or a portable path: all give the same bits, so `s_ij == s_ji` exactly and the lists do not depend on the platform.
-- **Complexity**: O(n^2 d) time, O(n k) memory.
+- **Complexity**: O(n^2 d) time, O(n k) memory. Measured: 5,000 x 384 vectors in 0.96 s in WebAssembly, 20,000 in 15 s (see the end of this page).
 - **Validity**: exact. The quadratic cost limits it to some tens of thousands of nodes; an approximate index (HNSW) can implement the `NeighbourSearch` trait later, and every measure below takes lists or a CSR, not the search.
 - **Tests**: equality with a naive O(n^2) search on random data with many exact ties (proptest, every compiled path), bit-for-bit symmetry of the dot product, determinism, the naive search re-implemented in JavaScript against `engine.wasm`.
 
@@ -145,3 +145,38 @@ All three take a **candidate** kNN graph with `K >= k` entries per row (directed
 - **Input**: vectors (normalised here), one cluster id per node below `n`; at least two non-empty clusters; no zero vector.
 - **Tests**: equal within 1e-9 to the pairwise definition (with a singleton and empty cluster ids); sampled values equal to the exact ones; values in `[-1, 1]`; invariance to relabelling nodes and clusters.
 - **Reference**: Rousseeuw (1987), "Silhouettes: a graphical aid to the interpretation and validation of cluster analysis", *J. Comput. Appl. Math.* 20.
+
+<!-- Section: measured performance of the graph measures (feat/graph-metrics) -->
+
+## Performance of the kNN graph and graph measures
+
+`just bench-metrics` runs `crates/engine/examples/bench_metrics.rs` (native, release profile) and `scripts/bench-metrics.mjs` (`engine.wasm` in Node 24.7 through the TypeScript loader, copies included), one thread pinned to CPU 0 (a P-core of an Intel Pentium Gold 8505, its hyperthread sibling busy). Vectors: `n x 384` Gaussian values around a common direction, L2-normalised (hubby like real embeddings; the native and JavaScript generators differ in the last bits, hence 442,580 and 442,582 links). Graph measures on the union kNN graph of 20,000 nodes, `k = 15` (442,580 stored links, 22 per node). Times in ms, median of 1 to 5 runs. The machine was shared: load average 6.7 to 8.1 during this run.
+
+| Step | native | engine.wasm |
+|---|---:|---:|
+| kNN exact, n = 1,000, d = 384, k = 15 | 49 | 55 |
+| kNN exact, n = 5,000 | 817 | 956 |
+| kNN exact, n = 20,000 | 13,506 | 14,799 |
+| kNN exact, n = 5,000, portable kernel | | 6,655 |
+| similarity centiles, 20,000 pairs | 9 | 19 |
+| hubness correction, n = 5,000, K = 45 -> k = 15: mutual | 15 | 40 |
+| shared nearest neighbours | 144 | 344 |
+| local scaling | 22 | 62 |
+| PageRank, default tolerance (3 iterations) | 3 | 10 |
+| PageRank, tolerance 1e-10 (11 iterations) | 8 | 17 |
+| betweenness, 512 sampled sources, unweighted | 2,623 | 3,037 |
+| betweenness, 512 sampled sources, weighted (Dijkstra) | 5,244 | 4,836 |
+| k-core | 110 | 141 |
+| articulation points | 122 | 134 |
+| bridges | 107 | 120 |
+| connected components | 84 | |
+| hubness (k-occurrence, skewness) | 14 | 6 |
+| roles, 50 modules | 12 | 21 |
+| silhouette, exact, 50 clusters | 236 | 265 |
+| silhouette, 2,000 sampled nodes, 50 clusters | 33 | 43 |
+
+- **Target met**: 5,000 x 384 vectors in under 1 s in WebAssembly (0.94 to 1.09 s over three runs), "a few seconds" was asked; `simd128` is 7 times faster than the portable kernel. 20,000 nodes take 15 s, which is the limit of an exact search; beyond, an approximate index is needed.
+- Hubness on these vectors: skewness 1.93 for `k = 15`; after correction -0.15 (mutual), 1.00 (shared neighbours), 0.66 (local scaling).
+- The default PageRank stopping rule (L1 change below `n * 1e-6`, as networkx) stops after 3 iterations at this size; use a smaller tolerance for accurate values (11 iterations at `1e-10`).
+- k-core, articulation points, bridges and components are dominated by building the undirected pattern (a sort of the links).
+- Other runs at load 3.2 to 4.2 gave the same kNN times within 15 % (5,000: 0.75 to 0.83 s native, 0.93 to 1.09 s wasm; 20,000: 13.1 s native, 14.8 to 16.8 s wasm) and 2.6 to 5.8 s for the unweighted sampled betweenness natively: the measures that walk the graph are sensitive to the load of the hyperthread sibling.

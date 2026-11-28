@@ -9,7 +9,7 @@ It holds everything numerically heavy: note graphs, nearest neighbours, clusteri
 
 > **Status: early development (0.2.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.2.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 >
-> **Unreleased**: local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in a separate module, `embed.wasm` (270 KB gzipped), loaded only by an embedding worker. See [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
+> **Unreleased**: graph and vector measures in `engine.wasm` (64 KB gzipped): exact kNN graphs (5,000 x 384 vectors in about 1 s), similarity centiles and near duplicates, hubness and its corrections, PageRank, betweenness, k-core, articulation points, bridges, roles and silhouette. See [docs/METRICS.md](docs/METRICS.md).
 
 ## Principles
 

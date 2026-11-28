@@ -52,6 +52,21 @@ bench-embed: wasm
     cd npm && npm run build
     node scripts/bench-embed.mjs --runs 7 --cpu 0
 
+# Regenerate the networkx 2.8.8 reference values of the graph measures (needs Python with networkx 2.8.8)
+graph-references:
+    python3 -I scripts/make-graph-references.py
+
+# Regenerate the native fixture of the measures (compared with engine.wasm by the loader tests)
+metrics-fixture:
+    SA_UPDATE_FIXTURES=1 cargo test --locked -p semantic-atlas-engine --test native_reference
+
+# Benchmark the graph and vector measures natively and in engine.wasm (pinned to CPU 0)
+bench-metrics: wasm
+    cd npm && npm run build
+    cargo build --locked --release -p semantic-atlas-engine --example bench_metrics
+    taskset -c 0 target/release/examples/bench_metrics
+    node scripts/bench-metrics.mjs --cpu 0
+
 # Everything CI runs; run it before committing
 check: fmt clippy test-rust test-js reproducible docs
 

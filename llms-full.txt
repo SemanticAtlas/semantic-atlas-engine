@@ -11,7 +11,7 @@ It holds everything numerically heavy: note graphs, nearest neighbours, clusteri
 
 > **Status: early development (0.2.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.2.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 >
-> **Unreleased**: local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in a separate module, `embed.wasm` (270 KB gzipped), loaded only by an embedding worker. See [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
+> **Unreleased**: graph and vector measures in `engine.wasm` (64 KB gzipped): exact kNN graphs (5,000 x 384 vectors in about 1 s), similarity centiles and near duplicates, hubness and its corrections, PageRank, betweenness, k-core, articulation points, bridges, roles and silhouette. See [docs/METRICS.md](docs/METRICS.md).
 
 ## Principles
 
@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roles`: participation coefficient, within-module degree z-score and the roles R1 to R7 of Guimera and Amaral (2005), with a core / connector / peripheral simplification.
 - `silhouette`: cosine silhouette per node, per cluster and overall, exact in O(n K d) through cluster sums, or for a seeded sample of nodes.
 - C ABI of these measures in `engine.wasm` (still ABI version 1) and their TypeScript wrappers (`knnGraph`, `similarityCentiles`, `nearDuplicates`, `hubness`, `correctHubs`, `degrees`, `pagerank`, `betweenness`, `coreNumbers`, `articulationPoints`, `bridges`, `roles`, `silhouette`, `isolation`, `defaultK`), with loader tests against the networkx references and the native results (bit for bit).
+- Benchmarks of the measures, native and WebAssembly (`just bench-metrics`): exact kNN of 5,000 x 384 vectors in 0.96 s in `engine.wasm`, 20,000 in 15 s; on 20,000 nodes and 442,580 links, PageRank in 10 ms, betweenness from 512 sampled sources in 3.0 s, k-core in 0.14 s, exact silhouette (50 clusters) in 0.27 s.
 - `docs/METRICS.md`: definition, input, complexity, validity and reference of every measure.
 - networkx 2.8.8 reference values (`scripts/make-graph-references.py`, committed JSON fixture) and a native fixture of every measure on one small case.
 
@@ -235,7 +236,7 @@ Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreas
 
 Definitions, complexity, limits and references are in [METRICS.md](METRICS.md). Design points:
 
-- **Exact kNN** visits every pair once by blocks (32 query rows x 128 candidate rows, 2 x 4 tiles of dot products) and offers each similarity to both rows' bounded sorted lists. The dot product has one fixed order, computed with `simd128` in WebAssembly, SSE2 natively, or a portable path, all bit-identical, so `s_ij == s_ji` and the lists are the same on every platform. The `NeighbourSearch` trait is where an approximate index (HNSW) will plug in; every downstream measure takes the lists or a CSR.
+- **Exact kNN** visits every pair once by blocks (32 query rows x 128 candidate rows, 2 x 4 tiles of dot products) and offers each similarity to both rows' bounded sorted lists. The dot product has one fixed order, computed with `simd128` in WebAssembly, SSE2 natively, or a portable path, all bit-identical, so `s_ij == s_ji` and the lists are the same on every platform. Measured: 5,000 x 384 vectors in 0.96 s in WebAssembly (one thread), 20,000 in 15 s. The `NeighbourSearch` trait is where an approximate index (HNSW) will plug in; every downstream measure takes the lists or a CSR.
 - **Hubness corrections** re-rank a candidate kNN graph (about `3k` candidates per node) by the corrected weight and keep `k`: with only `k` candidates a correction could merely reorder the lists.
 - **Centralities** follow networkx 2.8.8 (PageRank stopping rule, betweenness rescaling, sampled sources scaled by `n / k`) and are checked against its values; the depth-first searches (articulation points, bridges) use an explicit stack.
 - **Silhouette** uses the identity `mean over C of (1 - u_i . u_j) = 1 - u_i . (sum over C of u_j) / |C|`, exact in O(n K d).
@@ -404,7 +405,7 @@ Reference values: `scripts/make-graph-references.py` (networkx 2.8.8) writes `cr
 - **Default k**: `round(sqrt(n))` clamped to `[5, 15]` (`knn::default_k`).
 - **Input**: L2-normalised vectors. With other vectors the measure is the dot product, not the cosine.
 - **Algorithm**: every pair `i < j` once, by blocks of 32 query rows x 128 candidate rows, with 2 x 4 tiles of dot products; the similarity is offered to both rows' bounded sorted lists. Each dot product has one fixed order (four lane sums over coordinates `4t + l`, reduced as `(l0 + l1) + (l2 + l3)`, then the remaining coordinates), computed with WebAssembly `simd128` (`f32x4`), SSE2 natively, or a portable path: all give the same bits, so `s_ij == s_ji` exactly and the lists do not depend on the platform.
-- **Complexity**: O(n^2 d) time, O(n k) memory.
+- **Complexity**: O(n^2 d) time, O(n k) memory. Measured: 5,000 x 384 vectors in 0.96 s in WebAssembly, 20,000 in 15 s (see the end of this page).
 - **Validity**: exact. The quadratic cost limits it to some tens of thousands of nodes; an approximate index (HNSW) can implement the `NeighbourSearch` trait later, and every measure below takes lists or a CSR, not the search.
 - **Tests**: equality with a naive O(n^2) search on random data with many exact ties (proptest, every compiled path), bit-for-bit symmetry of the dot product, determinism, the naive search re-implemented in JavaScript against `engine.wasm`.
 
@@ -528,3 +529,38 @@ All three take a **candidate** kNN graph with `K >= k` entries per row (directed
 - **Input**: vectors (normalised here), one cluster id per node below `n`; at least two non-empty clusters; no zero vector.
 - **Tests**: equal within 1e-9 to the pairwise definition (with a singleton and empty cluster ids); sampled values equal to the exact ones; values in `[-1, 1]`; invariance to relabelling nodes and clusters.
 - **Reference**: Rousseeuw (1987), "Silhouettes: a graphical aid to the interpretation and validation of cluster analysis", *J. Comput. Appl. Math.* 20.
+
+<!-- Section: measured performance of the graph measures (feat/graph-metrics) -->
+
+## Performance of the kNN graph and graph measures
+
+`just bench-metrics` runs `crates/engine/examples/bench_metrics.rs` (native, release profile) and `scripts/bench-metrics.mjs` (`engine.wasm` in Node 24.7 through the TypeScript loader, copies included), one thread pinned to CPU 0 (a P-core of an Intel Pentium Gold 8505, its hyperthread sibling busy). Vectors: `n x 384` Gaussian values around a common direction, L2-normalised (hubby like real embeddings; the native and JavaScript generators differ in the last bits, hence 442,580 and 442,582 links). Graph measures on the union kNN graph of 20,000 nodes, `k = 15` (442,580 stored links, 22 per node). Times in ms, median of 1 to 5 runs. The machine was shared: load average 6.7 to 8.1 during this run.
+
+| Step | native | engine.wasm |
+|---|---:|---:|
+| kNN exact, n = 1,000, d = 384, k = 15 | 49 | 55 |
+| kNN exact, n = 5,000 | 817 | 956 |
+| kNN exact, n = 20,000 | 13,506 | 14,799 |
+| kNN exact, n = 5,000, portable kernel | | 6,655 |
+| similarity centiles, 20,000 pairs | 9 | 19 |
+| hubness correction, n = 5,000, K = 45 -> k = 15: mutual | 15 | 40 |
+| shared nearest neighbours | 144 | 344 |
+| local scaling | 22 | 62 |
+| PageRank, default tolerance (3 iterations) | 3 | 10 |
+| PageRank, tolerance 1e-10 (11 iterations) | 8 | 17 |
+| betweenness, 512 sampled sources, unweighted | 2,623 | 3,037 |
+| betweenness, 512 sampled sources, weighted (Dijkstra) | 5,244 | 4,836 |
+| k-core | 110 | 141 |
+| articulation points | 122 | 134 |
+| bridges | 107 | 120 |
+| connected components | 84 | |
+| hubness (k-occurrence, skewness) | 14 | 6 |
+| roles, 50 modules | 12 | 21 |
+| silhouette, exact, 50 clusters | 236 | 265 |
+| silhouette, 2,000 sampled nodes, 50 clusters | 33 | 43 |
+
+- **Target met**: 5,000 x 384 vectors in under 1 s in WebAssembly (0.94 to 1.09 s over three runs), "a few seconds" was asked; `simd128` is 7 times faster than the portable kernel. 20,000 nodes take 15 s, which is the limit of an exact search; beyond, an approximate index is needed.
+- Hubness on these vectors: skewness 1.93 for `k = 15`; after correction -0.15 (mutual), 1.00 (shared neighbours), 0.66 (local scaling).
+- The default PageRank stopping rule (L1 change below `n * 1e-6`, as networkx) stops after 3 iterations at this size; use a smaller tolerance for accurate values (11 iterations at `1e-10`).
+- k-core, articulation points, bridges and components are dominated by building the undirected pattern (a sort of the links).
+- Other runs at load 3.2 to 4.2 gave the same kNN times within 15 % (5,000: 0.75 to 0.83 s native, 0.93 to 1.09 s wasm; 20,000: 13.1 s native, 14.8 to 16.8 s wasm) and 2.6 to 5.8 s for the unweighted sampled betweenness natively: the measures that walk the graph are sensitive to the load of the hyperthread sibling.
