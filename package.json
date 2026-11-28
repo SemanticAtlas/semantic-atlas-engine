@@ -1,0 +1,30 @@
+{
+	"name": "@semanticatlas/engine",
+	"version": "0.1.0",
+	"description": "Semantic Atlas compute engine compiled to WebAssembly, with its TypeScript loader.",
+	"type": "module",
+	"license": "MIT",
+	"author": "Sébastien Celles (https://github.com/s-celles)",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/SemanticAtlas/semantic-atlas-engine.git",
+		"directory": "npm"
+	},
+	"engines": {
+		"node": ">=22.12"
+	},
+	"sideEffects": false,
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./engine.wasm": "./engine.wasm"
+	},
+	"files": [
+		"dist",
+		"engine.wasm",
+		"ABI.md"
+	],
+	"gitHead": "5815c5f1b9755ba7d0977871c7e7698b8f493a5d"
+}
