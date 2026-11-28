@@ -59,7 +59,25 @@ export interface Simulation {
     reheat(alpha: number): void;
     setParams(params: Partial<ForceParams>): void;
     params(): ForceParams;
+    /** Moves every node (length n each), for example to a projection. */
+    setPositions(x: Float32Array, y: Float32Array): void;
+    /** Group of each node, for the cohesion force. */
+    setGroups(groups: Uint32Array): void;
+    /** Target of each node, for the anchoring force. */
+    setAnchors(x: Float32Array, y: Float32Array): void;
+    /** Cohesion 0 to 1 (pull to the group's centre), anchoring 0 to 1 (spring to the target, other forces fading), collision radius. */
+    setForces(forces: Partial<ExtraForces>): void;
+    forces(): ExtraForces;
     dispose(): void;
+}
+export interface ExtraForces {
+    cohesion: number;
+    anchor: number;
+    collide: number;
+}
+export interface SimulationOptions {
+    /** Multiply each link's stiffness by its weight (for example a similarity). */
+    weighted?: boolean;
 }
 export interface Engine extends Metrics, CommunityApi, ProjectionApi {
     readonly abiVersion: number;
@@ -74,6 +92,6 @@ export interface Engine extends Metrics, CommunityApi, ProjectionApi {
     memoryBytes(): number;
     defaultForceParams(): ForceParams;
     /** Starts a force simulation on the links of `m` (use a symmetric matrix). */
-    createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number): Simulation;
+    createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number, options?: SimulationOptions): Simulation;
 }
 export declare function loadEngine(source: BufferSource | WebAssembly.Module): Promise<Engine>;

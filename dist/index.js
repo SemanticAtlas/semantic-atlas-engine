@@ -108,7 +108,7 @@ export async function loadEngine(source) {
             x.sa_free(ptr, bytes);
         }
     };
-    const createSimulation = (m, overrides = {}, seed = 0) => {
+    const createSimulation = (m, overrides = {}, seed = 0, options = {}) => {
         let current = { ...defaultForceParams(), ...overrides };
         const rows = new Uint32Array(m.targets.length);
         for (let i = 0; i < m.n; i++)
@@ -118,7 +118,7 @@ export async function loadEngine(source) {
             throw new Error(lastError());
         let handle;
         try {
-            handle = withParams(current, (p) => x.sa_sim_new(csr, p, seed >>> 0));
+            handle = withParams(current, (p) => (options.weighted ? x.sa_sim_new_weighted(csr, p, seed >>> 0) : x.sa_sim_new(csr, p, seed >>> 0)));
         }
         finally {
             x.sa_csr_drop(csr);
@@ -135,6 +135,12 @@ export async function loadEngine(source) {
         const check = (ok) => {
             if (ok === 0)
                 throw new Error(lastError());
+        };
+        let extra = { cohesion: 0, anchor: 0, collide: 0 };
+        const pair = (px, py, f) => {
+            if (px.length !== n || py.length !== n)
+                throw new Error('one value per node is expected');
+            check(withInputs([px, py], ([a, b]) => f(live(), a, b)));
         };
         return {
             n,
@@ -165,6 +171,23 @@ export async function loadEngine(source) {
                 current = next;
             },
             params: () => ({ ...current }),
+            setPositions(px, py) {
+                pair(px, py, (h, a, b) => x.sa_sim_set_positions(h, a, b, n));
+            },
+            setAnchors(px, py) {
+                pair(px, py, (h, a, b) => x.sa_sim_set_anchors(h, a, b, n));
+            },
+            setGroups(groups) {
+                if (groups.length !== n)
+                    throw new Error('one value per node is expected');
+                check(withInputs([groups], ([g]) => x.sa_sim_set_groups(live(), g, n)));
+            },
+            setForces(forces) {
+                const next = { ...extra, ...forces };
+                check(x.sa_sim_set_extra(live(), next.cohesion, next.anchor, next.collide));
+                extra = next;
+            },
+            forces: () => ({ ...extra }),
             dispose() {
                 if (!disposed)
                     x.sa_sim_drop(handle);

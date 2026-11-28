@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+### Added
+
+- Forces for the free physics view: weighted links (`Simulation::with_weights`, `createSimulation(..., { weighted: true })`), cluster cohesion (`set_groups`, `set_cohesion`), anchoring to target positions with the other forces fading (`set_anchors`, `set_anchor`), position-based collision (`set_collide`) and starting positions (`set_positions`). C ABI: `sa_sim_new_weighted`, `sa_sim_set_positions`, `sa_sim_set_groups`, `sa_sim_set_anchors`, `sa_sim_set_extra` (ABI version unchanged). TypeScript: `setPositions`, `setGroups`, `setAnchors`, `setForces`, `forces`.
+- Tests of the specification's simulation thresholds with every force on (energy, cooling, cohesion, anchoring).
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
@@ -83,7 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...v0.2.0

@@ -1,6 +1,6 @@
 {
 	"name": "@semanticatlas/engine",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "Semantic Atlas compute engine compiled to WebAssembly, with its TypeScript loader.",
 	"type": "module",
 	"license": "MIT",
@@ -32,5 +32,5 @@
 		"embed.wasm",
 		"ABI.md"
 	],
-	"gitHead": "b668a5a6b5f0006fb8e088c8eba23d246489ed8c"
+	"gitHead": "d51f1472a04bcd6ca522ba1db816f91689b7fbf8"
 }
