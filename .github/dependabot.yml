@@ -4,10 +4,21 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # getrandom 0.4 breaks the embed.wasm build (see upstream-bugs.md).
+      - dependency-name: getrandom
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: npm
     directory: /npm
     schedule:
       interval: weekly
+    ignore:
+      # Kept in line with the core and the plugin, whose lint tooling does not support TypeScript 7 yet.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Types follow the oldest supported Node.js (22).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
