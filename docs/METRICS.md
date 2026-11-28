@@ -146,6 +146,37 @@ All three take a **candidate** kNN graph with `K >= k` entries per row (directed
 - **Tests**: equal within 1e-9 to the pairwise definition (with a singleton and empty cluster ids); sampled values equal to the exact ones; values in `[-1, 1]`; invariance to relabelling nodes and clusters.
 - **Reference**: Rousseeuw (1987), "Silhouettes: a graphical aid to the interpretation and validation of cluster analysis", *J. Comput. Appl. Math.* 20.
 
+## Projections
+
+Definitions of the map quality measures (`projection::projection_quality`); the projections themselves are described in [PROJECTIONS.md](PROJECTIONS.md). Neighbours are ranked by cosine similarity in the original space and by Euclidean distance on the map, ties by lower index; `r(i, j)` is the rank of `j` seen from `i` in the original space (1 = nearest), `r̂(i, j)` on the map, `N_k(i)` and `N̂_k(i)` the k nearest.
+
+### Trustworthiness (`ProjectionQuality::trustworthiness`)
+
+- **Definition**: `T(k) = 1 - 2 / (q k (2n - 3k - 1)) Σ_i Σ_{j ∈ N̂_k(i) \ N_k(i)} (r(i, j) - k)`, over `q` evaluated points (`q = n` without sampling). Penalises points shown as neighbours that are far in the original space.
+- **Input**: L2-normalised vectors, a map of the same `n` points, `k ≥ 1` with `2n - 3k - 1 > 0`; `sample` evaluates that many seeded points (ranks still over all points).
+- **Cost**: O(q n (d + log n)).
+- **Validity**: 1 is perfect; a random map gives about 0.5. With sampling, the value is an estimate (standard error about `std / sqrt(q)`).
+- **Tests**: 1 for an order-preserving map of points on an arc, below 0.8 for a shuffled one; same value on a sample of a perfect map.
+- **Reference**: Venna and Kaski (2001), "Neighborhood preservation in nonlinear projection methods: an experimental study", *ICANN*; same normalisation as `sklearn.manifold.trustworthiness`.
+
+### Continuity (`ProjectionQuality::continuity`)
+
+- **Definition**: `C(k) = 1 - 2 / (q k (2n - 3k - 1)) Σ_i Σ_{j ∈ N_k(i) \ N̂_k(i)} (r̂(i, j) - k)`. Penalises true neighbours shown far apart.
+- **Input, cost, validity**: as trustworthiness.
+- **Reference**: Venna and Kaski (2001).
+
+### Preservation of the k nearest neighbours (`ProjectionQuality::knn_preservation`)
+
+- **Definition**: mean over evaluated points of `|N_k(i) ∩ N̂_k(i)| / k`.
+- **Input, cost**: as trustworthiness.
+- **Validity**: in `[0, 1]`; a random map gives about `k / n`. Stricter than trustworthiness: a neighbour at rank `k + 1` counts as lost. The specification's target is 0.35 at k = 10.
+- **Reference**: Lee and Verleysen (2009), "Quality assessment of dimensionality reduction: rank-based criteria", *Neurocomputing* 72 (the `Q_NX(k)` curve at one k).
+
+### Displacement after an update
+
+- **Definition**: mean distance between the old positions and the new ones of the same points after Procrustes alignment (`projection::procrustes`), divided by the diameter of the old map (diagonal of its bounding box).
+- **Use**: stability of a map recomputed from the previous one after the vault changed (target ≤ 5 % after adding 5 % of notes). Measured in [PROJECTIONS.md](PROJECTIONS.md#measured-results).
+
 <!-- Section: measured performance of the graph measures (feat/graph-metrics) -->
 
 ## Performance of the kNN graph and graph measures

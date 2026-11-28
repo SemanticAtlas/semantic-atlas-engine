@@ -9,8 +9,9 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
-> **Status: early development (0.3.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.3.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
+> **Status: early development (0.4.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.4.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 >
+> **0.4.0**: projections in `engine.wasm` (343 KB, 112 KB gzipped): principal components, t-SNE (Barnes-Hut, 2D and 3D), UMAP and PaCMAP from the kNN graph, warm start from a previous map, Procrustes alignment, out-of-sample placement, and the quality measures trustworthiness, continuity and k-NN preservation. On 480 multilingual notes: trustworthiness 0.92 to 0.93 in 0.3 to 1.2 s. See [docs/PROJECTIONS.md](docs/PROJECTIONS.md).
 > **0.3.0**: graph and vector measures in `engine.wasm` (64 KB gzipped): exact kNN graphs (5,000 x 384 vectors in about 1 s), similarity centiles and near duplicates, hubness and its corrections, PageRank, betweenness, k-core, articulation points, bridges, roles and silhouette. See [docs/METRICS.md](docs/METRICS.md).
 > **0.3.0**: community detection in `engine.wasm` (146 KB, 54 KB gzipped): Leiden (modularity with resolution, CPM, warm start, fixed nodes, small-cluster merging), consensus of several runs with stability scores, hierarchies over resolutions, and the measures modularity, CPM, conductance, ARI, AMI and connected components. Deterministic natively and in WebAssembly, bit for bit. See [docs/METRICS.md](docs/METRICS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#community-detection).
 
@@ -80,6 +81,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
+### Added
+
+- `projection`: maps of note vectors in 2D or 3D, deterministic for a seed (natively and in WebAssembly, bit for bit; native fixture `tests/fixtures/projections-native.json` checked by the loader tests):
+  - principal components by subspace iteration (`pca`);
+  - t-SNE with sparse affinities from the kNN graph and Barnes-Hut repulsion (quadtree, octree), early exaggeration, gains and momentum (`tsne`);
+  - UMAP: fuzzy simplicial set from the kNN graph, `(a, b)` fitted like `find_ab_params`, the reference stochastic gradient descent with negative sampling (`umap`, `find_ab`);
+  - PaCMAP: near, mid-near and further pairs, three-phase weights, Adam (`pacmap`);
+  - warm start of all three from a previous map, out-of-sample placement among the kNN neighbours (`place_among`), weighted Procrustes alignment (`procrustes`);
+  - quality: trustworthiness, continuity and preservation of the k nearest neighbours, on every point or a seeded sample (`projection_quality`).
+- C ABI of the projections in `engine.wasm` (ABI version still 1) and their TypeScript wrappers (`pca`, `tsne`, `umap`, `pacmap`, `procrustes`, `projectionQuality`, `placeAmong`).
+- `docs/PROJECTIONS.md` (API, algorithms, defaults, measured results, limits) and the cards of the quality measures in `docs/METRICS.md`.
+- `just bench-projections` (native example and Node script) on the spike S3 vectors when present: trustworthiness@10 0.924 (t-SNE), 0.930 (UMAP), 0.915 (PaCMAP), continuity ≥ 0.89, 10-NN kept ≥ 0.44, in 1.2, 0.6 and 0.3 s for 480 notes in `engine.wasm`; after adding 5 % of notes, old points move 1.3 to 4.3 % of the map's diameter.
+
+### Changed
+
+- `engine.wasm` grows from 262 KB (88 KB gzipped) to 343 KB (112 KB gzipped).
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
@@ -137,7 +157,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/releases/tag/v0.1.0
@@ -249,6 +270,20 @@ engine.modularity(g, p.membership, 1); engine.cpmQuality(g, p.membership, 0.1);
 engine.conductance(g, p.membership); engine.ari(a, b); engine.ami(a, b, 'max');
 engine.connectedComponents(g); engine.mergeSmallClusters(g, p.membership, 5);
 ```
+
+## Projections (`engine.wasm`, ABI version 1)
+
+Added in 0.4.0 (functions only, the ABI version is unchanged). Algorithms and defaults: [PROJECTIONS.md](PROJECTIONS.md). Outputs (`n * out_dims` `f32`) are allocated by the host. Options are arrays of 10 `f64` where NaN means the default. Optional pointers (`init`, `weights`) may be 0. Functions return 1, or 0 with the message at `sa_last_error_ptr()`.
+
+| Function | Role |
+|---|---|
+| `sa_pca(vectors, n, dims, out_dims, seed, out) -> 1/0` | Scores on the first `out_dims` principal components |
+| `sa_tsne(knn, params, init, out) -> 1/0` | t-SNE of the kNN matrix `knn`; `params`: `out_dims, perplexity, iterations, early_exaggeration, exaggeration_iterations, learning_rate, theta, seed, warm_start, -` |
+| `sa_umap(knn, params, init, out) -> 1/0` | UMAP; `params`: `out_dims, min_dist, spread, epochs, negative_sample_rate, learning_rate, repulsion, seed, warm_start, -` |
+| `sa_pacmap(vectors, n, dims, params, init, out) -> 1/0` | PaCMAP; `params`: `out_dims, n_neighbors, mn_ratio, fp_ratio, iterations, learning_rate, seed, warm_start, -, -` |
+| `sa_procrustes(reference, moving, n, out_dims, weights, out) -> 1/0` | `moving` aligned on `reference` |
+| `sa_projection_quality(vectors, n, dims, embedding, out_dims, k, sample, seed, out) -> 1/0` | Writes 4 `f64`: trustworthiness, continuity, kNN preservation, points evaluated (`sample` 0: all) |
+| `sa_place_among(knn, out_dims, positions, placed, seed, out) -> 1/0` | Places the nodes with `placed[i] == 0` (`u8`) among their placed neighbours |
 
 ## Embedding module (`embed.wasm`, ABI version 1)
 
@@ -639,6 +674,37 @@ All three take a **candidate** kNN graph with `K >= k` entries per row (directed
 - **Tests**: equal within 1e-9 to the pairwise definition (with a singleton and empty cluster ids); sampled values equal to the exact ones; values in `[-1, 1]`; invariance to relabelling nodes and clusters.
 - **Reference**: Rousseeuw (1987), "Silhouettes: a graphical aid to the interpretation and validation of cluster analysis", *J. Comput. Appl. Math.* 20.
 
+## Projections
+
+Definitions of the map quality measures (`projection::projection_quality`); the projections themselves are described in [PROJECTIONS.md](PROJECTIONS.md). Neighbours are ranked by cosine similarity in the original space and by Euclidean distance on the map, ties by lower index; `r(i, j)` is the rank of `j` seen from `i` in the original space (1 = nearest), `r̂(i, j)` on the map, `N_k(i)` and `N̂_k(i)` the k nearest.
+
+### Trustworthiness (`ProjectionQuality::trustworthiness`)
+
+- **Definition**: `T(k) = 1 - 2 / (q k (2n - 3k - 1)) Σ_i Σ_{j ∈ N̂_k(i) \ N_k(i)} (r(i, j) - k)`, over `q` evaluated points (`q = n` without sampling). Penalises points shown as neighbours that are far in the original space.
+- **Input**: L2-normalised vectors, a map of the same `n` points, `k ≥ 1` with `2n - 3k - 1 > 0`; `sample` evaluates that many seeded points (ranks still over all points).
+- **Cost**: O(q n (d + log n)).
+- **Validity**: 1 is perfect; a random map gives about 0.5. With sampling, the value is an estimate (standard error about `std / sqrt(q)`).
+- **Tests**: 1 for an order-preserving map of points on an arc, below 0.8 for a shuffled one; same value on a sample of a perfect map.
+- **Reference**: Venna and Kaski (2001), "Neighborhood preservation in nonlinear projection methods: an experimental study", *ICANN*; same normalisation as `sklearn.manifold.trustworthiness`.
+
+### Continuity (`ProjectionQuality::continuity`)
+
+- **Definition**: `C(k) = 1 - 2 / (q k (2n - 3k - 1)) Σ_i Σ_{j ∈ N_k(i) \ N̂_k(i)} (r̂(i, j) - k)`. Penalises true neighbours shown far apart.
+- **Input, cost, validity**: as trustworthiness.
+- **Reference**: Venna and Kaski (2001).
+
+### Preservation of the k nearest neighbours (`ProjectionQuality::knn_preservation`)
+
+- **Definition**: mean over evaluated points of `|N_k(i) ∩ N̂_k(i)| / k`.
+- **Input, cost**: as trustworthiness.
+- **Validity**: in `[0, 1]`; a random map gives about `k / n`. Stricter than trustworthiness: a neighbour at rank `k + 1` counts as lost. The specification's target is 0.35 at k = 10.
+- **Reference**: Lee and Verleysen (2009), "Quality assessment of dimensionality reduction: rank-based criteria", *Neurocomputing* 72 (the `Q_NX(k)` curve at one k).
+
+### Displacement after an update
+
+- **Definition**: mean distance between the old positions and the new ones of the same points after Procrustes alignment (`projection::procrustes`), divided by the diameter of the old map (diagonal of its bounding box).
+- **Use**: stability of a map recomputed from the previous one after the vault changed (target ≤ 5 % after adding 5 % of notes). Measured in [PROJECTIONS.md](PROJECTIONS.md#measured-results).
+
 <!-- Section: measured performance of the graph measures (feat/graph-metrics) -->
 
 ## Performance of the kNN graph and graph measures
@@ -770,3 +836,76 @@ Tests in `crates/engine/tests` (native) and `npm/tests/communities.test.ts` (Web
 | LFR n = 1000, networkx μ = 0.5 (measured 0.73) | ARI, 5 seeds | ≥ 0.70 | **0.40 to 0.49: missed**; consensus of 10 runs 0.656 |
 
 The LFR graphs come from `networkx.generators.community.LFR_benchmark_graph` (n = 1000, τ1 = 2.5, τ2 = 1.5, maximal degree 50, communities of 20 to 100 nodes, seed 1, self-loops removed). networkx 2.8.8 overshoots the requested mixing parameter by about half and the average degree by about 40 % ([upstream-bugs.md](../upstream-bugs.md)), so two pairs of graphs are kept: **calibrated** ones (`lfr-mu0.30`, `lfr-mu0.50`: requested μ = 0.19 and 0.33 with average degree 15, measured mixing 0.299 and 0.498, average degree 19.0 and 19.5) and **nominal** ones (`lfr-nominal-mu0.3`, `lfr-nominal-mu0.5`: requested μ = 0.3 and 0.5 with average degree 20, measured 0.473 and 0.735, average degree 28). The measured mixing is the mean over nodes of the share of their edges leaving their community, which is what μ means in LFR. Beyond a mixing of about 0.5, communities are no longer denser inside than outside, and modularity-based methods lose them (Lancichinetti and Fortunato, 2009).
+
+
+<!-- docs/PROJECTIONS.md -->
+
+# Projections
+
+Maps of note vectors in 2D or 3D (`engine.wasm`, module `projection` of the Rust crate). Every map is a row-major `Float32Array` of `n * outDims` values. Every random step takes an explicit seed and every `exp`, `ln` and power goes through `detmath`, so a map is the same, **bit for bit**, natively and in WebAssembly, for the same input and seed (checked by `crates/engine/tests/projection_reference.rs` and `npm/tests/projections.test.ts`).
+
+## API (TypeScript)
+
+```ts
+const knn = engine.knnGraph(vectors, n, dims, k);           // exact kNN, weights = cosine
+const start = engine.pca(vectors, n, dims, 2, seed);        // principal components
+const tsne = engine.tsne(knn, { init: start, seed });       // or { outDims: 3, ... }
+const umap = engine.umap(knn, { init: start, seed });
+const pacmap = engine.pacmap(vectors, n, dims, { seed });   // starts from its own PCA
+const q = engine.projectionQuality(vectors, n, dims, tsne, 2, { k: 10, sample: 2000 });
+// q = { trustworthiness, continuity, knnPreservation, evaluated }
+
+// Recompute after the vault changed, keeping the map in place:
+const placed = Uint8Array.from(ids, (id) => (previous.has(id) ? 1 : 0));
+const startNew = engine.placeAmong(knnNew, 2, previousPositionsOrZeros, placed, seed);
+const next = engine.tsne(knnNew, { init: startNew, warmStart: true, seed });
+const aligned = engine.procrustes(previousOfTheSameNotes, nextOfTheSameNotes, m, 2);
+```
+
+| Function | Input | Defaults | Cost |
+|---|---|---|---|
+| `pca(vectors, n, dims, outDims = 2, seed = 0)` | L2-normalised vectors | 100 subspace iterations at most | O(n d m) per iteration |
+| `tsne(knn, options)` | kNN graph (or its `directed` matrix) | perplexity `clamp(k / 3, 2, 30)`, 750 iterations (250 exaggerated by 12), learning rate `max(n / 48, 50)`, θ = 0.5 | O(n log n) per iteration |
+| `umap(knn, options)` | kNN graph | `minDist` 0.1, `spread` 1, 500 epochs (200 above 10,000 nodes), 5 negative samples | O(n k) per epoch |
+| `pacmap(vectors, n, dims, options)` | L2-normalised vectors | 10 near pairs, `mnRatio` 0.5, `fpRatio` 2, 450 iterations | O(n² d) once (exact neighbours), then O(n) per iteration |
+| `procrustes(reference, moving, n, outDims, weights?)` | two maps of the same points | equal weights | O(n) |
+| `projectionQuality(vectors, n, dims, map, outDims, { k, sample, seed })` | vectors and map | k = 10, every point | O(q n (d + log n)) for q evaluated points |
+| `placeAmong(knn, outDims, positions, placed, seed)` | kNN graph, positions of the placed nodes | 10 passes | O(n k) per pass |
+
+Options common to `tsne`, `umap` and `pacmap`: `outDims` (2 or 3; 1 allowed), `seed`, `init` (starting positions) and `warmStart`.
+
+- Without `warmStart`, `init` is a start to rescale: t-SNE centres it and scales its first axis to a standard deviation of 1e-4 (openTSNE), UMAP to `[-10, 10]`, PaCMAP to 0.01. Give `pca(...)`: it is better than the random start used otherwise (PaCMAP computes it itself).
+- With `warmStart`, `init` is a previous map, used as it is: t-SNE skips the exaggeration and runs 400 iterations, UMAP 150 epochs at a quarter of the learning rate, PaCMAP its last phase (250 iterations) at a tenth. New points should first be placed with `placeAmong`.
+
+## Algorithms
+
+- **Principal components**: subspace iteration on the centred vectors without forming the covariance matrix, then a Rayleigh-Ritz rotation (Jacobi) to order the components; each component's largest loading is made positive, so the result does not depend on the seed beyond rounding.
+- **t-SNE** (van der Maaten and Hinton, 2008; van der Maaten, 2014): conditional affinities on the kNN rows only, distances `2 (1 - cos)`, precision found by bisection on the entropy (each row's perplexity is capped at its number of neighbours minus one), symmetrised `P = (P_cond + P_condᵀ) / 2n`. Gradient with Barnes-Hut repulsion (quadtree in 2D, octree in 3D; cells of exact duplicates are not split beyond depth 48), gains (+0.2 / ×0.8, floor 0.01) and momentum 0.5 then 0.8, as scikit-learn. The map is re-centred after each step.
+- **UMAP** (McInnes, Healy and Melville, 2018): `ρ_i` = distance to the nearest neighbour, `σ_i` by bisection so that the memberships sum to `log2(k + 1)` (the point itself counted, as the reference implementation), fuzzy union `w = a + aᵀ - a∘aᵀ`, edges pruned below `max / epochs`, then the reference stochastic gradient descent: each edge sampled in proportion to its weight, both ends moved, negative samples moving the head only, gradients clipped at 4, learning rate decreasing linearly. The curve parameters `(a, b)` are fitted by Levenberg-Marquardt like `find_ab_params` (`(1.577, 0.895)` for the defaults).
+- **PaCMAP** (Wang, Huang, Rudin and Shaposhnik, 2021): near pairs among the 50 + `nNeighbors` exact neighbours ranked by the scaled distance `d²_ij / (σ_i σ_j)` (`σ` = mean distance to the 4th to 6th neighbours), mid-near pairs (second closest of six random points), further pairs (random non-neighbours); losses `d̃ / (10 + d̃)`, `d̃ / (10⁴ + d̃)`, `1 / (1 + d̃)` with `d̃ = 1 + |y_i - y_j|²` and the three-phase weights (near 2, 3, 1; mid-near 1000 → 3, 3, 0; further 1); Adam (β = 0.9, 0.999).
+- **Procrustes**: weighted centring, rotation (or reflection) from the polar factor of the cross-covariance `M (MᵀM)^(-1/2)`, scale `trace(S) / Σ w |b - b̄|²`.
+- **Placement**: unplaced nodes go, in passes, to the mean of their placed neighbours weighted by `max(cos, 0) + 1e-6`, plus a seeded jitter of 1e-3 times the spread of the map; nodes without placed neighbours go to the centre.
+
+## Measured results
+
+`just bench-projections`, on the 480 multilingual Wikipedia introductions of spike S3 (granite-embedding-97m-multilingual-r2 vectors, 384 dimensions, `defaultK` = 15), `engine.wasm` in Node 24 on one core:
+
+| Method | kNN k | Time (s) | Trustworthiness@10 | Continuity@10 | 10-NN kept |
+|---|---|---|---|---|---|
+| PCA | - | 0.32 | - | - | - |
+| t-SNE | 15 | 1.16 | 0.924 | 0.904 | 0.476 |
+| t-SNE | 90 | 0.94 | 0.923 | 0.891 | 0.500 |
+| UMAP | 15 | 0.64 | 0.930 | 0.915 | 0.492 |
+| PaCMAP | - | 0.33 | 0.915 | 0.909 | 0.445 |
+
+Targets of the specification (§8.3): trustworthiness ≥ 0.90 for t-SNE and ≥ 0.85 for UMAP and PaCMAP, continuity ≥ 0.85, 10-NN preservation ≥ 0.35: met. Times are below the budget (3 s for t-SNE, 2 s for UMAP or PaCMAP, at 500 notes). The native build gives the same values in about 0.6 to 0.8 of the time.
+
+**Stability**: the first 95 % of the vectors are mapped, then all of them from that map (warm start, new points placed among their neighbours, Procrustes alignment). Mean move of the old points, as a share of the map's diameter: t-SNE 1.3 % (2.2 % with k = 15), UMAP 4.3 %, PaCMAP 4.3 % (target ≤ 5 %).
+
+The integration tests (`crates/engine/tests/projection.rs`) check the same thresholds on seeded synthetic clusters (6 × 50 points in 24 dimensions, and 3D maps), the bit-for-bit determinism, and the stability (t-SNE 0.9 %, UMAP 3.9 %, PaCMAP 1.8 %).
+
+## Limits
+
+- Quality measures are relative to the kNN of the original vectors: they say whether neighbours stay neighbours, not whether distances between far groups mean anything. On a t-SNE or UMAP map, the distance between distant groups and the size of a group are not reliable.
+- `pacmap` and `projectionQuality` compute exact neighbours, O(n² d): above a few thousand points, project a sample and place the rest with `placeAmong`, and evaluate a `sample` of points.
+- A warm start keeps the map in place only if the vault changed a little; after large changes, recompute from principal components.

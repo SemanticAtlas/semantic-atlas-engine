@@ -1263,7 +1263,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "semantic-atlas-convert"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "safetensors",
  "semantic-atlas-embed",
@@ -1273,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "semantic-atlas-embed"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "candle-core",
  "getrandom 0.3.4",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "semantic-atlas-embed-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "semantic-atlas-embed",
  "serde_json",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "semantic-atlas-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "proptest",
@@ -1303,7 +1303,7 @@ dependencies = [
 
 [[package]]
 name = "semantic-atlas-engine-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "semantic-atlas-engine",
 ]

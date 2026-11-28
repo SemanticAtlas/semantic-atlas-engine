@@ -11,6 +11,9 @@ export type * from './metrics.js';
 import { communityApi, type CommunityApi, type CommunityExports } from './communities.js';
 
 export type * from './communities.js';
+import { projectionApi, type ProjectionApi, type ProjectionExports } from './projections.js';
+
+export type * from './projections.js';
 
 const ABI_VERSION = 1;
 
@@ -109,7 +112,7 @@ export interface Simulation {
 	dispose(): void;
 }
 
-export interface Engine extends Metrics, CommunityApi {
+export interface Engine extends Metrics, CommunityApi, ProjectionApi {
 	readonly abiVersion: number;
 	/** Builds a CSR matrix from (row, column, weight) triplets; duplicates are summed. */
 	csrFromTriplets(n: number, rows: Uint32Array, cols: Uint32Array, vals: Float32Array): CsrMatrix;
@@ -276,6 +279,7 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 	return {
 		...createMetrics({ exports: instance.exports, lastError, take }),
 		...communityApi(instance.exports as unknown as CommunityExports),
+		...projectionApi(instance.exports as unknown as ProjectionExports, lastError),
 		abiVersion: version,
 		defaultForceParams,
 		createSimulation,

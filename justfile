@@ -80,6 +80,12 @@ bench-metrics: wasm
     taskset -c 0 target/release/examples/bench_metrics
     node scripts/bench-metrics.mjs --cpu 0
 
+# Quality, speed and stability of the projections on the spike S3 vectors (not versioned), natively then in Node (pinned to CPU 0)
+bench-projections: wasm
+    cd npm && npm run build
+    cargo run --locked --release -q -p semantic-atlas-engine --example bench_projections
+    node scripts/bench-projections.mjs --cpu 0
+
 # Everything CI runs; run it before committing
 check: fmt clippy test-rust test-js reproducible docs
 

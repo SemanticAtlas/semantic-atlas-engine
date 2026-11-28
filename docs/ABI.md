@@ -103,6 +103,20 @@ engine.conductance(g, p.membership); engine.ari(a, b); engine.ami(a, b, 'max');
 engine.connectedComponents(g); engine.mergeSmallClusters(g, p.membership, 5);
 ```
 
+## Projections (`engine.wasm`, ABI version 1)
+
+Added in 0.4.0 (functions only, the ABI version is unchanged). Algorithms and defaults: [PROJECTIONS.md](PROJECTIONS.md). Outputs (`n * out_dims` `f32`) are allocated by the host. Options are arrays of 10 `f64` where NaN means the default. Optional pointers (`init`, `weights`) may be 0. Functions return 1, or 0 with the message at `sa_last_error_ptr()`.
+
+| Function | Role |
+|---|---|
+| `sa_pca(vectors, n, dims, out_dims, seed, out) -> 1/0` | Scores on the first `out_dims` principal components |
+| `sa_tsne(knn, params, init, out) -> 1/0` | t-SNE of the kNN matrix `knn`; `params`: `out_dims, perplexity, iterations, early_exaggeration, exaggeration_iterations, learning_rate, theta, seed, warm_start, -` |
+| `sa_umap(knn, params, init, out) -> 1/0` | UMAP; `params`: `out_dims, min_dist, spread, epochs, negative_sample_rate, learning_rate, repulsion, seed, warm_start, -` |
+| `sa_pacmap(vectors, n, dims, params, init, out) -> 1/0` | PaCMAP; `params`: `out_dims, n_neighbors, mn_ratio, fp_ratio, iterations, learning_rate, seed, warm_start, -, -` |
+| `sa_procrustes(reference, moving, n, out_dims, weights, out) -> 1/0` | `moving` aligned on `reference` |
+| `sa_projection_quality(vectors, n, dims, embedding, out_dims, k, sample, seed, out) -> 1/0` | Writes 4 `f64`: trustworthiness, continuity, kNN preservation, points evaluated (`sample` 0: all) |
+| `sa_place_among(knn, out_dims, positions, placed, seed, out) -> 1/0` | Places the nodes with `placed[i] == 0` (`u8`) among their placed neighbours |
+
 ## Embedding module (`embed.wasm`, ABI version 1)
 
 A separate module, loaded only by an embedding worker (`loadEmbedder` in `@semanticatlas/engine/embed`). Same conventions as above: plain C functions, its `memory`, no imports, single-threaded, `sa_alloc` / `sa_free` for inputs, handles with `0` for failure and the message at `sa_last_error_ptr()` / `sa_last_error_len()`. `sa_embed_abi_version()` returns `1`; the loader refuses any other version, and a module without this export (such as `engine.wasm`).

@@ -15,6 +15,7 @@ use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
 
 pub mod communities;
+pub mod projections;
 
 /// Version of this ABI; the loader refuses a module with another version.
 pub const ABI_VERSION: u32 = 1;
