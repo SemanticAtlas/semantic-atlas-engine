@@ -14,6 +14,8 @@ use semantic_atlas_engine::rng::Rng;
 use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
 
+pub mod communities;
+
 /// Version of this ABI; the loader refuses a module with another version.
 pub const ABI_VERSION: u32 = 1;
 const ALIGN: usize = 8;
@@ -24,7 +26,7 @@ thread_local! {
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-fn fail(message: &dyn std::fmt::Display) -> u32 {
+pub(crate) fn fail(message: &dyn std::fmt::Display) -> u32 {
     LAST_ERROR.with(|e| *e.borrow_mut() = message.to_string());
     0
 }
@@ -42,7 +44,7 @@ fn store(csr: Csr) -> u32 {
     })
 }
 
-fn with_csr<R>(handle: u32, f: impl FnOnce(&Csr) -> R) -> Option<R> {
+pub(crate) fn with_csr<R>(handle: u32, f: impl FnOnce(&Csr) -> R) -> Option<R> {
     CSRS.with(|c| {
         c.borrow()
             .get((handle as usize).wrapping_sub(1))
@@ -54,7 +56,7 @@ fn with_csr<R>(handle: u32, f: impl FnOnce(&Csr) -> R) -> Option<R> {
 /// Builds a slice from a pointer given by the loader; an empty slice for `len == 0`.
 ///
 /// Safety: `ptr` must point to `len` initialised values allocated with [`sa_alloc`].
-unsafe fn slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+pub(crate) unsafe fn slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
     if len == 0 {
         &[]
     } else {

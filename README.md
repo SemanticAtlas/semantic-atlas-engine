@@ -10,6 +10,7 @@ It holds everything numerically heavy: note graphs, nearest neighbours, clusteri
 > **Status: early development (0.2.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.2.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 >
 > **Unreleased**: graph and vector measures in `engine.wasm` (64 KB gzipped): exact kNN graphs (5,000 x 384 vectors in about 1 s), similarity centiles and near duplicates, hubness and its corrections, PageRank, betweenness, k-core, articulation points, bridges, roles and silhouette. See [docs/METRICS.md](docs/METRICS.md).
+> **Unreleased**: community detection in `engine.wasm` (146 KB, 54 KB gzipped): Leiden (modularity with resolution, CPM, warm start, fixed nodes, small-cluster merging), consensus of several runs with stability scores, hierarchies over resolutions, and the measures modularity, CPM, conductance, ARI, AMI and connected components. Deterministic natively and in WebAssembly, bit for bit. See [docs/METRICS.md](docs/METRICS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#community-detection).
 
 ## Principles
 
@@ -26,6 +27,16 @@ import { loadEngine } from '@semanticatlas/engine';
 const engine = await loadEngine(wasmBytes); // ArrayBuffer or WebAssembly.Module
 const m = engine.csrFromTriplets(3, Uint32Array.of(0, 0, 2), Uint32Array.of(1, 1, 0), Float32Array.of(2, 1, 1));
 engine.symmetrize(m);
+```
+
+Communities (on a symmetric matrix):
+
+```ts
+const g = engine.symmetrize(engine.csrFromTriplets(n, rows, cols, weights));
+const p = engine.leiden(g, { resolution: 1, seed: 7 }); // canonical membership, quality, iterations
+const c = engine.consensus(g, { runs: 10, minSize: 5 }); // + clusterStability, nodeStability
+const levels = engine.hierarchy(g, [0.25, 1, 4]); // coarse to fine, with parent links
+engine.ami(p.membership, c.membership);
 ```
 
 Embeddings, in a worker (tokenize first, for example with `@huggingface/tokenizers`):

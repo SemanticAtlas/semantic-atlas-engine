@@ -14,5 +14,7 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
+# Reads the gzipped benchmark graphs of tests/fixtures (tests only, not linked into the engine).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 proptest = "1"
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
