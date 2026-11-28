@@ -9,7 +9,7 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
-> **Status: early development, not published yet.** Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
+> **Status: early development (0.1.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.1.0"` (built `dist/` and `engine.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
 
 ## Principles
 
@@ -35,6 +35,7 @@ Requires Rust (the toolchain is pinned in `rust-toolchain.toml`, with the `wasm3
 ```sh
 just install
 just check   # fmt, clippy (native and wasm), Rust tests, wasm build, loader tests, reproducibility, llms.txt
+just dist    # distribution commit on the dist branch + tag engine-dist-v<version> (pushes nothing)
 ```
 
 ## License
@@ -53,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-28
+
 ### Added
 
 - `graph::Csr`: weighted sparse matrices in CSR form, built from triplets (duplicates summed in a fixed order, inputs validated), `transpose`, `symmetrize` (self-loops removed), `total_weight`.
@@ -60,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `physics::Simulation`: 2D force simulation modelled on d3-force (link springs, Barnes-Hut many-body repulsion, centre force, alpha cooling, pinning, reheating, live parameters), deterministic bit for bit; 2.7 ms per tick for 2,000 nodes in WebAssembly.
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
+
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/releases/tag/v0.1.0
 
 
 <!-- docs/ABI.md -->

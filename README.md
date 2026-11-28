@@ -7,7 +7,7 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
-> **Status: early development, not published yet.** Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
+> **Status: early development (0.1.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.1.0"` (built `dist/` and `engine.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
 
 ## Principles
 
@@ -33,6 +33,7 @@ Requires Rust (the toolchain is pinned in `rust-toolchain.toml`, with the `wasm3
 ```sh
 just install
 just check   # fmt, clippy (native and wasm), Rust tests, wasm build, loader tests, reproducibility, llms.txt
+just dist    # distribution commit on the dist branch + tag engine-dist-v<version> (pushes nothing)
 ```
 
 ## License

@@ -40,3 +40,7 @@ docs:
 
 # Everything CI runs; run it before committing
 check: fmt clippy test-rust test-js reproducible docs
+
+# Build the distribution commit (dist branch) and tag engine-dist-v<version>; pushes nothing
+dist:
+    ./scripts/make-dist.sh
