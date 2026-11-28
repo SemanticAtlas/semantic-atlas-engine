@@ -7,7 +7,7 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
-> **Status: early development (0.1.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.1.0"` (built `dist/` and `engine.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
+> **Status: early development (0.2.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.2.0"` (built `dist/` and `engine.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
 >
 > **Unreleased**: local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in a separate module, `embed.wasm` (270 KB gzipped), loaded only by an embedding worker. See [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 

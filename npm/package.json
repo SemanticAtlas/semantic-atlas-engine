@@ -1,6 +1,6 @@
 {
 	"name": "@semanticatlas/engine",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Semantic Atlas compute engine compiled to WebAssembly, with its TypeScript loader.",
 	"type": "module",
 	"license": "MIT",
