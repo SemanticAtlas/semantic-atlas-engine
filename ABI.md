@@ -32,6 +32,77 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_sim_reheat(h, alpha)` | Sets the temperature |
 | `sa_sim_drop(h)` | Releases a simulation |
 
+## Graph and vector measures (`engine.wasm`, ABI version 1)
+
+Added in version 1 (functions only, nothing changed). Definitions, cost and limits: [METRICS.md](METRICS.md). Output arrays are allocated by the host with `sa_alloc` and written by the call; functions returning a count return `-1` on failure, the others `0`, with the message at `sa_last_error_ptr()`. Matrices are CSR handles (`sa_csr_*`); undirected graphs are symmetric matrices.
+
+| Function | Role |
+|---|---|
+| `sa_knn_default_k(n) -> u32` | `round(sqrt(n))` clamped to `[5, 15]` |
+| `sa_knn_new(vectors, n, dims, k, path) -> handle` | Exact kNN lists of `n x dims` `f32` vectors (L2-normalised; cosine = dot product), `k` capped at `n - 1`. `path` 0: fastest kernel (`simd128`), 1: portable (same bits) |
+| `sa_knn_n(h)`, `sa_knn_k(h)` | Nodes and neighbours per node (0 for an unknown handle) |
+| `sa_knn_ids(h)`, `sa_knn_sims(h)` | Pointers to the `n * k` neighbour indices (`u32`) and similarities (`f32`), row by row, most similar first, ties by lower index |
+| `sa_knn_directed(h) -> csr` | Directed kNN graph, weights = similarities |
+| `sa_knn_symmetric(h, mode) -> csr` | Symmetric kNN graph: `mode` 0 union (`max`), 1 mutual (`min`) |
+| `sa_knn_drop(h)` | Releases kNN lists |
+| `sa_similarity_sample(vectors, n, dims, pairs, seed, out_sample, out_centiles) -> count` | Sorted similarities of `pairs` random pairs (all pairs when there are at most `pairs`) into `out_sample` (room for `pairs` `f32`), centiles 0 to 100 into `out_centiles` (101 `f64`); returns the sample size |
+| `sa_similarity_centile_of(sample, len, sims, m, out) -> 1/0` | Centiles (mid-rank, `f64` in `[0, 100]`) of `m` similarities against a sorted sample |
+| `sa_near_duplicates(knn, sample, len, centile, floor, out_threshold) -> csr` | Pairs of the directed kNN graph `knn` with similarity at least `max(floor, quantile(centile / 100))`: one entry `a -> b`, `a < b`, per pair, weight = similarity; writes the threshold (`f32`) |
+| `sa_isolation(knn, out) -> 1/0` | `1 - nearest similarity` of each row (`n` `f32`) |
+| `sa_hubness(csr, k, out_counts, out_stats) -> 1/0` | k-occurrence of the best `k` entries of each row (`k = 0`: whole rows) (`n` `u32`), and `skewness, mean, std, max, antihubs` (5 `f64`) |
+| `sa_correct_hubs(csr, k, method, symmetric) -> csr` | Hubness correction of a candidate kNN graph, `k` kept per node: `method` 0 mutual, 1 shared neighbours, 2 local scaling; the symmetric graph if `symmetric` is 1, the corrected directed lists if 0 |
+| `sa_degrees(csr, in_degree, out_degree, in_strength, out_strength) -> 1/0` | `n` `u32`, `n` `u32`, `n` `f64`, `n` `f64` |
+| `sa_pagerank(csr, damping, tolerance, max_iterations, weighted, personalization, out) -> iterations` | Scores (`n` `f64`); `personalization` points to `n` `f64` or is 0 (uniform); returns the iterations, `-1` on failure or no convergence |
+| `sa_betweenness(csr, flags, sources, seed, out) -> 1/0` | `n` `f64`. `flags`: 1 weighted (weights are lengths, > 0), 2 normalised, 4 directed (otherwise the matrix must be symmetric). `sources` 0: exact, otherwise that many sampled sources (scaled by `n / sources`) |
+| `sa_core_numbers(csr, out) -> 1/0` | Core numbers of the undirected pattern (`n` `u32`) |
+| `sa_articulation_points(csr, out) -> count` | Sorted articulation points into `out` (room for `n` `u32`) |
+| `sa_bridges(csr, out) -> count` | Bridges as `(a, b)` pairs, `a < b`, sorted, into `out` (room for `2 (n - 1)` `u32`) |
+| `sa_metrics_components(csr, out) -> count` | Connected components of the undirected pattern: labels (`n` `u32`), numbered by smallest node; returns their number |
+| `sa_roles(csr, labels, weighted, out_p, out_z, out_roles, out_simple) -> 1/0` | Participation and within-module z-score (`n` `f64` each), role 1 to 7 (R1 to R7) and simplified role (0 core, 1 connector, 2 peripheral) (`n` `u8` each) for `labels` (`n` `u32`) |
+| `sa_silhouette(vectors, n, dims, labels, sample, seed, out_nodes, out_values, out_clusters, out_sizes, out_mean) -> count` | Cosine silhouette for `labels` (`n` `u32`, `c = max + 1` cluster ids). `sample` 0: every node, otherwise that many seeded nodes. Writes the evaluated nodes (`u32`) and values (`f64`) (room for `n`), per-cluster means (`f64`) and evaluated sizes (`u32`) (`c` each) and the overall mean (`f64`); returns the number of evaluated nodes |
+
+The TypeScript loader wraps them in the `Engine` object (`npm/src/metrics.ts`): `defaultK`, `knnGraph(vectors, n, dims, k?, { symmetrize, portable })`, `similarityCentiles(vectors, n, dims, { pairs, seed })` (with `centileOf` and `centilesOf`), `nearDuplicates(knn, distribution, { centile, floor })`, `hubness(graph, k?)`, `correctHubs(candidates, k, 'mutual' | 'snn' | 'localScaling')`, `degrees`, `pagerank(graph, { damping, tolerance, maxIterations, weighted, personalization })`, `betweenness(graph, { weighted, normalized, directed, sources, seed })`, `coreNumbers`, `articulationPoints`, `bridges`, `roles(graph, labels, { weighted })`, `silhouette(vectors, n, dims, labels, { sample, seed })`, `isolation(knn)`. Functions taking a kNN graph accept the `KnnGraph` returned by `knnGraph` (its directed matrix is used) or a `CsrMatrix`.
+### Community detection
+
+Added in version 1 without breaking anything (the ABI version stays 1). The graph is always a matrix handle, which must be symmetric, without self-loops and with non-negative weights (as made by `sa_csr_symmetrize`); otherwise the call fails with a message. Membership vectors are `u32` labels, one per node.
+
+A **parameter block** is 7 `f64`: `objective` (0 modularity, 1 CPM), `resolution`, `theta`, `max_iterations` (0: until stable), `seed` (integer below 2^32), `min_size` (0 or 1: off), `runs` (consensus and hierarchy only). A null pointer gives the defaults `0, 1, 0.01, 0, 0, 0, 10`.
+
+Leiden, consensus and hierarchy return a **partition handle** holding one level (Leiden, consensus) or one level per resolution (hierarchy). Its accessors take the handle and a level index; pointers stay valid until `sa_parts_drop`.
+
+| Function | Role |
+|---|---|
+| `sa_leiden_default_params(out)` | Writes the 7 default parameters (`f64`) |
+| `sa_leiden(csr, params, initial, initial_len, fixed, fixed_len) -> handle` | Leiden; `initial` (warm start, `u32::MAX` or missing entries start alone) and `fixed` (`n` bytes, nonzero = fixed) may be null |
+| `sa_consensus(csr, params) -> handle` | Consensus of `runs` Leiden runs, with stability scores |
+| `sa_hierarchy(csr, params, resolutions, levels) -> handle` | One consensus per resolution (`levels` strictly increasing `f64`, coarse to fine); the `resolution` parameter is ignored |
+| `sa_parts_levels(h)` | Number of levels (0 for an unknown handle) |
+| `sa_parts_n(h, l)`, `sa_parts_clusters(h, l)` | Number of nodes and of clusters of level `l` |
+| `sa_parts_membership(h, l)` | Pointer to the `n` canonical labels (`u32`) |
+| `sa_parts_quality(h, l)`, `sa_parts_resolution(h, l)` | Quality on the input graph (modularity or CPM, `f64`), resolution |
+| `sa_parts_iterations(h, l)` | Iterations run, plus 2^31 if the last one changed nothing |
+| `sa_parts_cluster_stability(h, l)`, `sa_parts_node_stability(h, l)` | Pointers to the `clusters` and `n` stability scores (`f64`); null for a plain Leiden result |
+| `sa_parts_parent(h, l)`, `sa_parts_parent_overlap(h, l)` | Pointers to the `clusters` parents in level `l − 1` (`u32`) and overlaps (`f64`); null for level 0 |
+| `sa_parts_drop(h)` | Releases a partition handle |
+| `sa_modularity(csr, membership, n, resolution) -> f64`, `sa_cpm_quality(...)` | Quality of a partition; NaN on failure |
+| `sa_conductance(csr, membership, n, out) -> i32` | Conductance of each label (labels below `n`) into `out` (room for `n` `f64`); returns max label + 1, or −1 |
+| `sa_ari(a, b, n) -> f64`, `sa_ami(a, b, n, normalization) -> f64` | Agreement of two partitions; `normalization` 0 arithmetic, 1 max; NaN on failure |
+| `sa_connected_components(csr, out) -> i32` | Component labels into `out` (`n` `u32`); returns their number, or −1 |
+| `sa_merge_small_clusters(csr, membership, n, min_size, out) -> i32` | Merged canonical labels into `out` (`n` `u32`); returns the number of clusters, or −1 |
+
+The TypeScript loader exposes them on the engine object (`npm/src/communities.ts`):
+
+```ts
+const g = engine.symmetrize(engine.csrFromTriplets(n, rows, cols, weights));
+const p = engine.leiden(g, { resolution: 1, seed: 7 });           // { membership, clusterCount, quality, resolution, iterations, stable }
+const warm = engine.leiden(g2, { initialMembership: p.membership }); // nodes beyond p.membership.length start alone
+const c = engine.consensus(g, { runs: 10, minSize: 5 });          // + clusterStability, nodeStability
+const levels = engine.hierarchy(g, [0.25, 1, 4]);                 // + parent, parentOverlap per level
+engine.modularity(g, p.membership, 1); engine.cpmQuality(g, p.membership, 0.1);
+engine.conductance(g, p.membership); engine.ari(a, b); engine.ami(a, b, 'max');
+engine.connectedComponents(g); engine.mergeSmallClusters(g, p.membership, 5);
+```
+
 ## Embedding module (`embed.wasm`, ABI version 1)
 
 A separate module, loaded only by an embedding worker (`loadEmbedder` in `@semanticatlas/engine/embed`). Same conventions as above: plain C functions, its `memory`, no imports, single-threaded, `sa_alloc` / `sa_free` for inputs, handles with `0` for failure and the message at `sa_last_error_ptr()` / `sa_last_error_len()`. `sa_embed_abi_version()` returns `1`; the loader refuses any other version, and a module without this export (such as `engine.wasm`).

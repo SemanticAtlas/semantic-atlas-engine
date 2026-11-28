@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+### Added
+
+- `knn`: exact k nearest neighbours of L2-normalised vectors (cosine = dot product), ties broken by index, as lists, a directed CSR weighted by similarity, and its union or mutual symmetrisation; `default_k(n) = clamp(round(sqrt(n)), 5, 15)`; a blocked 2 x 4 dot-product kernel with WebAssembly `simd128`, SSE2 and portable paths, bit-identical; the `NeighbourSearch` trait for a later approximate index.
+- `similarity`: distribution of the similarities of seeded random pairs (exact when there are few pairs), centiles, centile of a similarity, near duplicates (above a high centile and an absolute floor, from the kNN lists), isolation (`1 -` nearest similarity).
+- `hubness`: k-occurrence, its skewness, and three corrections that re-rank candidate kNN lists (mutual kNN, shared nearest neighbours, local scaling), returning the corrected lists and a weighted symmetric CSR.
+- `centrality`: in and out degrees and strengths, PageRank (damping, uniform dangling mass, optional personalisation, networkx stopping rule), betweenness (Brandes; unweighted and weighted; networkx rescaling) and its estimate from seeded sampled sources.
+- `structure`: k-core numbers, articulation points and bridges (iterative depth-first search); `connected`: connected components.
+- `roles`: participation coefficient, within-module degree z-score and the roles R1 to R7 of Guimera and Amaral (2005), with a core / connector / peripheral simplification.
+- `silhouette`: cosine silhouette per node, per cluster and overall, exact in O(n K d) through cluster sums, or for a seeded sample of nodes.
+- C ABI of these measures in `engine.wasm` (still ABI version 1) and their TypeScript wrappers (`knnGraph`, `similarityCentiles`, `nearDuplicates`, `hubness`, `correctHubs`, `degrees`, `pagerank`, `betweenness`, `coreNumbers`, `articulationPoints`, `bridges`, `roles`, `silhouette`, `isolation`, `defaultK`), with loader tests against the networkx references and the native results (bit for bit).
+- Benchmarks of the measures, native and WebAssembly (`just bench-metrics`): exact kNN of 5,000 x 384 vectors in 0.96 s in `engine.wasm`, 20,000 in 15 s; on 20,000 nodes and 442,580 links, PageRank in 10 ms, betweenness from 512 sampled sources in 3.0 s, k-core in 0.14 s, exact silhouette (50 clusters) in 0.27 s.
+- `docs/METRICS.md`: definition, input, complexity, validity and reference of every measure.
+- networkx 2.8.8 reference values (`scripts/make-graph-references.py`, committed JSON fixture) and a native fixture of every measure on one small case.
+- Weekly Dependabot updates for Cargo, npm tooling and GitHub Actions.
+- `leiden`: Leiden community detection (Traag, Waltman and van Eck, 2019) with fast local moving, refinement into well-connected sub-communities (randomness θ, default 0.01) and aggregation, for modularity with resolution γ and the constant Potts model; iterations until stable or `max_iterations`; warm start from a previous membership (new nodes start alone), fixed nodes, merging of clusters smaller than `min_size` (`merge_small_clusters`, whole components stay apart). Deterministic for a seed, bit for bit, natively and in WebAssembly.
+- `consensus`: consensus of several Leiden runs (default 10) through the co-assignment restricted to the edges, with a stability score per cluster and per node; `hierarchy`: consensus partitions at increasing resolutions, each cluster linked to its parent by maximal overlap.
+- `quality`: modularity (any γ), CPM quality, conductance per cluster, adjusted Rand index and adjusted mutual information (Vinh, Epps and Bailey, 2010; arithmetic or max normalisation), checked against networkx and scikit-learn; `partition`: input validation, canonical labels, cluster sizes, connected components; `detmath`: `exp` and `ln` that give the same bits on every platform.
+- `docs/METRICS.md`: definition, input, cost, validity and reference of every measure, and the measured benchmark results (karate club, planted partition, LFR graphs).
+- Test fixtures made by `scripts/make-community-fixtures.py` (`just community-fixtures`): LFR graphs from networkx with their ground truth, reference values from networkx and scikit-learn; the native benchmark `examples/bench_communities.rs` (20,000-node kNN-like graph: 1.16 s per Leiden run, 30 s for a 3-level hierarchy of 10-run consensuses).
+- `upstream-bugs.md`: networkx 2.8.8 `LFR_benchmark_graph` overshoots the mixing parameter.
+- `engine.wasm`: community detection exports (`sa_leiden`, `sa_consensus`, `sa_hierarchy` and the partition handle accessors `sa_parts_*`, `sa_modularity`, `sa_cpm_quality`, `sa_conductance`, `sa_ari`, `sa_ami`, `sa_connected_components`, `sa_merge_small_clusters`), added to ABI version 1 without changing existing functions ([docs/ABI.md](docs/ABI.md#community-detection)).
+- `@semanticatlas/engine`: `leiden`, `consensus`, `hierarchy`, `modularity`, `cpmQuality`, `conductance`, `ari`, `ami`, `connectedComponents`, `mergeSmallClusters`, `defaultLeidenOptions` on the engine object; loader tests on the karate club and LFR graphs, compared bit for bit with the native results (`crates/engine/tests/fixtures/native-results.json`); `scripts/bench-communities.mjs` and `just bench-communities` (1.38 s per Leiden run and 37 s for the 3-level hierarchy in Node on the 20,000-node graph).
+
+### Changed
+
+- `engine.wasm` grows from 75 KB (29 KB gzipped) to 146 KB (54 KB gzipped).
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -35,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/releases/tag/v0.1.0

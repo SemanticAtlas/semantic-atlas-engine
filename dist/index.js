@@ -4,6 +4,8 @@
  * The caller provides the module bytes: nothing is fetched, so it works offline, in Web Workers,
  * under a strict CSP (`'wasm-unsafe-eval'`) and in mobile WebViews.
  */
+import { createMetrics } from './metrics.js';
+import { communityApi } from './communities.js';
 const ABI_VERSION = 1;
 const PARAM_KEYS = [
     'linkDistance',
@@ -170,6 +172,8 @@ export async function loadEngine(source) {
         };
     };
     return {
+        ...createMetrics({ exports: instance.exports, lastError, take }),
+        ...communityApi(instance.exports),
         abiVersion: version,
         defaultForceParams,
         createSimulation,

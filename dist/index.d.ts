@@ -4,6 +4,10 @@
  * The caller provides the module bytes: nothing is fetched, so it works offline, in Web Workers,
  * under a strict CSP (`'wasm-unsafe-eval'`) and in mobile WebViews.
  */
+import { type Metrics } from './metrics.js';
+export type * from './metrics.js';
+import { type CommunityApi } from './communities.js';
+export type * from './communities.js';
 export interface CsrMatrix {
     /** Number of rows (nodes). */
     n: number;
@@ -55,7 +59,7 @@ export interface Simulation {
     params(): ForceParams;
     dispose(): void;
 }
-export interface Engine {
+export interface Engine extends Metrics, CommunityApi {
     readonly abiVersion: number;
     /** Builds a CSR matrix from (row, column, weight) triplets; duplicates are summed. */
     csrFromTriplets(n: number, rows: Uint32Array, cols: Uint32Array, vals: Float32Array): CsrMatrix;
