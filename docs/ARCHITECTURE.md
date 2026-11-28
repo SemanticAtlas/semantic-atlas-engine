@@ -2,7 +2,7 @@
 
 | Crate or folder | Role |
 |---|---|
-| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation) |
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), `leiden`, `consensus`, `quality`, `partition` (community detection and measures, [METRICS.md](METRICS.md)), `detmath` (platform-independent `exp` and `ln`) |
 | `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
 | `crates/embed` | Embedding inference: BERT and ModernBERT encoders, GGUF and safetensors loading, the Q8_0 x Q8 kernel ([EMBEDDINGS.md](EMBEDDINGS.md)) |
 | `crates/embed-wasm` | `embed.wasm`, a separate module with its own C ABI, loaded only by an embedding worker |
@@ -22,7 +22,47 @@ Nodes start on a phyllotaxis spiral, which is deterministic. The seed only drive
 
 Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
 
-Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+Planned modules: nearest neighbours (exact and HNSW), centralities, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+
+## Community detection
+
+`leiden` implements the Leiden algorithm of Traag, Waltman and van Eck (2019) on undirected weighted graphs, for modularity with a resolution γ and for the constant Potts model (definitions in [METRICS.md](METRICS.md)). Both are optimised through the same gain: moving node v into community C gains e(v, C) − ρ a_v A_C, where a_v is the node weight (strength for modularity, number of original nodes for CPM), A_C the total weight of C, and ρ = γ / 2W for modularity, γ for CPM. Each iteration, from the current partition P of the original graph:
+
+1. **Fast local moving**: nodes are taken from a queue, initially a seeded random permutation; each moves to the neighbouring or empty community with the largest gain, if it is positive, and its neighbours outside the new community are queued again.
+2. **Refinement**: within each community of P, from singletons, a node still alone and well connected to its community (e(v, S − v) ≥ ρ a_v (A_S − a_v)) joins a well-connected sub-community chosen at random with probability ∝ exp(gain / θ) among the non-negative gains (staying alone has gain 0). The refined communities are γ-connected subsets of the communities of P.
+3. **Aggregation** by the refined partition; the aggregate nodes start in the community of P that holds them, and the next level starts again at 1. A level stops when every community is a single node, or when the refinement merged nothing (as `leidenalg` does).
+
+Iterations repeat until one moves no node (at most 1000), or for `max_iterations`. Modularity and CPM never decrease across iterations (checked by property tests).
+
+Choices worth knowing:
+
+- **Determinism.** One seeded xoshiro128** generator drives the permutations and the refinement draws; node orders, candidate orders and floating-point sums are fixed, and the exponential is `detmath::exp`, a port of fdlibm with basic operations only, because the platform `exp` of glibc and of the WebAssembly libm can differ in the last bit. The same seed gives the same partition on every platform, bit for bit.
+- **θ** (default 0.01) applies to the unnormalised gains, in units of edge weight, as in the reference Java implementation of the authors (networkanalysis); `θ = 0` merges greedily. The softmax is shifted by the largest gain, so it never overflows (the Java code falls back to the best cluster when it does): same distribution.
+- **Rounding guard**: a move must gain more than 10⁻¹⁰ times the magnitude of the terms it compares, so rounding noise cannot make nodes oscillate.
+- **Nodes of weight zero** (isolated nodes under modularity) gain 0 everywhere; a node with no edge into its community leaves it for an empty one, which keeps communities connected without changing the quality.
+- **Connectivity safeguard**: after the last iteration, any community that is not connected is split into its connected parts (always a strict quality gain). The result reports how many splits happened (`splits`); 20,000 random property cases and every benchmark gave 0, so it is a guard, not part of the method.
+- **Warm start**: `initial` gives any labels; nodes beyond its length or labelled `u32::MAX` start alone (nodes added since the previous run). Starting from a local optimum, the first iteration moves nothing and the partition is returned unchanged.
+- **Fixed nodes** never move in local moving (at every level, an aggregate holding a fixed node is fixed). Fixed nodes that start together stay together, fixed nodes that start apart stay apart, and other nodes may still join or leave their communities. Communities holding fixed nodes are exempt from the connectivity safeguard, so they may be disconnected when the constraint asks for it.
+- **Small clusters** (`min_size`): clusters smaller than `min_size` merge, smallest first, into the neighbouring cluster with the largest total edge weight to them; a small cluster with no edge leaving it (a whole component) stays apart.
+- **Labels** are canonical (by decreasing size), so they do not carry over between runs.
+
+`consensus` runs Leiden R times (default 10) with seeds drawn from the base seed, computes the co-assignment c_ij (share of runs putting i and j together) **on the edges only**, and runs Leiden once more on the graph reweighted by A_ij · c_ij, keeping the null model of the original graph (its node strengths and 2W for modularity, unit node weights for CPM) and the same γ. Reweighting rather than using c_ij alone keeps the unit of γ; keeping the original null model makes a partition all runs agree on a fixed point (with the null model of the reweighted graph, modularity would split communities once their outside edges vanish). Edges the runs always cut vanish, so consensus communities are connected in the original graph. Stability scores per cluster and per node are defined in [METRICS.md](METRICS.md#consensus-stability). `min_size` applies to the consensus partition, not to the runs. On the hard LFR graph (mixing 0.73), the consensus reaches ARI 0.65 where single runs reach 0.41 to 0.48.
+
+`hierarchy` computes one consensus per resolution, strictly increasing (coarse to fine), each with its own seed, and links every cluster to the cluster of the previous level that holds most of its nodes (`parent`, `parent_overlap`). Levels are not forced to nest.
+
+`quality` holds modularity, CPM, conductance, ARI and AMI; `partition` holds validation, canonical labels, cluster sizes and connected components. All sorts use `u64` keys and `sort_unstable`, so `engine.wasm` carries one sort instantiation.
+
+Measured on a kNN-like graph (`cargo run --release -p semantic-atlas-engine --example bench_communities 20000 10 1.0`, pinned to one core): 20,000 points from 100 overlapping Gaussian clusters in 8 dimensions, 10 nearest neighbours each, symmetrised (mean degree 14.0), modularity γ = 1, until stable (29 to 38 iterations), one core:
+
+| Call | Native (release) | Target |
+|---|--:|--:|
+| Leiden, one run (median of seeds 0 to 4) | 1.16 s | about 1 to 2 s |
+| Consensus, 10 runs + the consensus run | 12.6 s | |
+| Hierarchy, 3 levels (γ = 0.25, 1, 4) × consensus of 10 runs | 30.0 s | under 45 s |
+
+Load average 1.6 to 2.5 on 6 cores during the measurements. Each iteration after the first costs about 31 ms natively on this graph, and most of the gain comes early: `max_iterations = 2` takes 0.115 s for Q = 0.659 to 0.663, 10 iterations take 0.37 s for Q = 0.667 to 0.671, and running until stable gives Q = 0.669 to 0.672 (seed to seed variation is of the same order).
+
+Tests cover: the karate club, a planted partition, four LFR graphs, reference values of networkx and scikit-learn, connectivity, monotone quality, determinism, relabelling invariance, warm start, fixed nodes, small clusters, consensus stability, hierarchy parents, degenerate graphs, invalid input, and the refinement and aggregation invariants (unit tests).
 
 ## Build settings
 

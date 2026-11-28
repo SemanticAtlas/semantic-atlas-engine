@@ -43,6 +43,12 @@ docs:
 fixtures:
     python3 -I scripts/make-tiny-models.py
 
+# Regenerate the community-detection fixtures (LFR graphs, networkx and scikit-learn references) in a venv under target/
+community-fixtures:
+    python3 -m venv target/venv
+    target/venv/bin/pip install --quiet networkx==2.8.8 scikit-learn==1.5.2
+    target/venv/bin/python -I scripts/make-community-fixtures.py
+
 # Convert the real models of the parity tests and the benchmark into target/models (no commit)
 models:
     node scripts/prepare-models.mjs

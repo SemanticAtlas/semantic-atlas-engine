@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `leiden`: Leiden community detection (Traag, Waltman and van Eck, 2019) with fast local moving, refinement into well-connected sub-communities (randomness θ, default 0.01) and aggregation, for modularity with resolution γ and the constant Potts model; iterations until stable or `max_iterations`; warm start from a previous membership (new nodes start alone), fixed nodes, merging of clusters smaller than `min_size` (`merge_small_clusters`, whole components stay apart). Deterministic for a seed, bit for bit, natively and in WebAssembly.
+- `consensus`: consensus of several Leiden runs (default 10) through the co-assignment restricted to the edges, with a stability score per cluster and per node; `hierarchy`: consensus partitions at increasing resolutions, each cluster linked to its parent by maximal overlap.
+- `quality`: modularity (any γ), CPM quality, conductance per cluster, adjusted Rand index and adjusted mutual information (Vinh, Epps and Bailey, 2010; arithmetic or max normalisation), checked against networkx and scikit-learn; `partition`: input validation, canonical labels, cluster sizes, connected components; `detmath`: `exp` and `ln` that give the same bits on every platform.
+- `docs/METRICS.md`: definition, input, cost, validity and reference of every measure, and the measured benchmark results (karate club, planted partition, LFR graphs).
+- Test fixtures made by `scripts/make-community-fixtures.py` (`just community-fixtures`): LFR graphs from networkx with their ground truth, reference values from networkx and scikit-learn; the native benchmark `examples/bench_communities.rs` (20,000-node kNN-like graph: 1.16 s per Leiden run, 30 s for a 3-level hierarchy of 10-run consensuses).
+- `upstream-bugs.md`: networkx 2.8.8 `LFR_benchmark_graph` overshoots the mixing parameter.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
