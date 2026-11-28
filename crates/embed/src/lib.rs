@@ -31,6 +31,7 @@ pub mod kernel;
 mod modernbert;
 mod nn;
 pub mod ops;
+pub mod par;
 pub mod q8;
 mod qwen3;
 mod weights;

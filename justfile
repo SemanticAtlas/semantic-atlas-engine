@@ -17,13 +17,14 @@ fmt:
 clippy:
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --target wasm32-unknown-unknown -p semantic-atlas-engine-wasm -p semantic-atlas-embed-wasm -- -D warnings
+    RUSTFLAGS="-C target-feature=+simd128" cargo clippy --locked --target wasm32-wasip1-threads -p semantic-atlas-embed-wasm -- -D warnings
 
 # Rust tests (unit and property); the real-model parity tests run in release (skipped without models)
 test-rust:
     cargo test --locked
     cargo test --locked --release -p semantic-atlas-embed --test real
 
-# Build engine.wasm and embed.wasm into the npm package (fetches the pinned binaryen once)
+# Build engine.wasm, embed.wasm and embed-mt.wasm into the npm package (fetches the pinned binaryen once)
 wasm:
     ./scripts/build-wasm.sh
 

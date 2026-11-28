@@ -2,7 +2,8 @@
 //!
 //! A separate module from the engine (`engine.wasm`), loaded only by an embedding worker. Same
 //! conventions: the host copies inputs into memory from [`sa_alloc`], results live behind
-//! integer handles (0 means failure, see [`sa_last_error_ptr`]), single-threaded. The weights
+//! integer handles (0 means failure, see [`sa_last_error_ptr`]), called from one thread (the
+//! kernels may use more, see [`sa_threads_start`]). The weights
 //! buffer given to [`sa_embed_load`] is owned by the module from then on.
 #![allow(clippy::missing_safety_doc)] // the safety contract is the same for every export
 #![allow(clippy::doc_markdown, clippy::many_single_char_names)] // Q8_0, and matrix names m, n, k, x, w
@@ -116,6 +117,36 @@ fn with_model<R>(handle: u32, f: impl FnOnce(&mut Embedder) -> R) -> Option<R> {
             .and_then(Option::as_mut)
             .map(f)
     })
+}
+
+/// Starts kernel threads until `helpers` of them run beside the caller (see
+/// `semantic_atlas_embed::par`); returns how many there are. Always 0 in the single-threaded
+/// module (`embed.wasm`); in `embed-mt.wasm` each thread is spawned through the `wasi`
+/// `thread-spawn` import and runs once the host has started it.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_threads_start(helpers: u32) -> u32 {
+    #[cfg(target_os = "wasi")]
+    init_main_thread();
+    u32::try_from(semantic_atlas_embed::par::start(helpers as usize)).unwrap_or(u32::MAX)
+}
+
+/// Sets up the C library's record of the calling thread, once. A WASI program's `_start` (or a
+/// reactor's `_initialize`) does it; this module has neither, and `pthread_create` (behind
+/// `std::thread::spawn`) needs it.
+#[cfg(target_os = "wasi")]
+fn init_main_thread() {
+    unsafe extern "C" {
+        fn __wasi_init_tp();
+    }
+    static DONE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: wasi-libc's initialisation of the main thread, run once, before any thread exists.
+    DONE.call_once(|| unsafe { __wasi_init_tp() });
+}
+
+/// Number of kernel threads started beside the caller.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_threads() -> u32 {
+    u32::try_from(semantic_atlas_embed::par::helpers()).unwrap_or(u32::MAX)
 }
 
 /// ABI version of the embedding module.

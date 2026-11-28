@@ -12,6 +12,7 @@
 //! reduced with one transpose, so a single `f32x4` accumulator holds the 4 outputs.
 #![allow(clippy::many_single_char_names, clippy::similar_names)]
 
+use crate::par::{self, Shared};
 use crate::q8::{BLOCK, BLOCK_BYTES, Q8View, scale};
 
 /// Tokens per chunk: their quantized activations (`CHUNK * k * 2` bytes) stay in cache while
@@ -173,6 +174,9 @@ trait Isa {
     unsafe fn unpack32(src: *const u8, dst: *mut i16);
 }
 
+/// Products of at least this many multiply-adds are shared among the threads of [`par`].
+const PARALLEL_MIN_MACS: usize = 1 << 20;
+
 fn run<S: Isa>(x: &[f32], m: usize, w: Q8View<'_>, out: &mut [f32], s: &mut Scratch) {
     let (n, k) = (w.rows(), w.cols());
     let kb = k / BLOCK;
@@ -181,8 +185,6 @@ fn run<S: Isa>(x: &[f32], m: usize, w: Q8View<'_>, out: &mut [f32], s: &mut Scra
     }
     s.aq.resize(m * k, 0);
     s.ad.resize(m * kb, 0.0);
-    s.wq.resize(kb * NR * BLOCK, 0);
-    s.ws.resize(kb * NR, 0.0);
     for (i, block) in x.chunks_exact(BLOCK).enumerate() {
         // SAFETY: `block` has 32 values and `aq` has room for them (m * k values).
         unsafe {
@@ -193,50 +195,111 @@ fn run<S: Isa>(x: &[f32], m: usize, w: Q8View<'_>, out: &mut [f32], s: &mut Scra
             s.ad[i] = d;
         }
     }
+    let threads = par::threads();
+    let a = Act {
+        aq: &s.aq,
+        ad: &s.ad,
+        m,
+        k,
+        kb,
+    };
+    let dst = Shared(out.as_mut_ptr());
+    if threads > 1 && m * n * k >= PARALLEL_MIN_MACS && n > NR {
+        let parts = par::parts_of(n, NR, threads);
+        par::for_each(parts, &|i| {
+            let (mut wq, mut ws) = (Vec::new(), Vec::new());
+            // SAFETY: the parts are disjoint ranges of whole groups of columns, so the tasks
+            // write disjoint elements of `out`, which outlives the call.
+            unsafe { columns::<S>(&a, w, dst, par::range(n, NR, parts, i), &mut wq, &mut ws) };
+        });
+    } else {
+        // SAFETY: one caller writes every column of `out`.
+        unsafe { columns::<S>(&a, w, dst, 0..n, &mut s.wq, &mut s.ws) };
+    }
+}
+
+/// Quantized activations of a product.
+struct Act<'a> {
+    aq: &'a [i16],
+    ad: &'a [f32],
+    m: usize,
+    k: usize,
+    kb: usize,
+}
+
+/// Output columns `cols` (a range of whole groups of [`NR`], except at the end) of the product,
+/// for all tokens, in the order of the single-threaded loop.
+///
+/// Safety: `out` points to `m * n` values, and no one else writes these columns meanwhile.
+unsafe fn columns<S: Isa>(
+    a: &Act<'_>,
+    w: Q8View<'_>,
+    out: Shared<f32>,
+    cols: std::ops::Range<usize>,
+    wq: &mut Vec<i16>,
+    ws: &mut Vec<f32>,
+) {
+    let (n, kb, m) = (w.rows(), a.kb, a.m);
+    wq.resize(kb * NR * BLOCK, 0);
+    ws.resize(kb * NR, 0.0);
     for t0 in (0..m).step_by(CHUNK) {
         let t1 = (t0 + CHUNK).min(m);
-        for g in (0..n).step_by(NR) {
-            let cols = NR.min(n - g);
+        for g in cols.clone().step_by(NR) {
+            let width = NR.min(n - g);
             for c in 0..NR {
-                if c < cols {
+                if c < width {
                     let row = w.row(g + c);
                     for b in 0..kb {
                         let blk = &row[b * BLOCK_BYTES..(b + 1) * BLOCK_BYTES];
-                        s.ws[b * NR + c] = scale(blk);
+                        ws[b * NR + c] = scale(blk);
                         // SAFETY: 32 bytes after the scale; 32 values of room in `wq`.
                         unsafe {
                             S::unpack32(
                                 blk[2..].as_ptr(),
-                                s.wq.as_mut_ptr().add((b * NR + c) * BLOCK),
+                                wq.as_mut_ptr().add((b * NR + c) * BLOCK),
                             );
                         }
                     }
                 } else {
                     for b in 0..kb {
-                        s.ws[b * NR + c] = 0.0;
-                        s.wq[(b * NR + c) * BLOCK..(b * NR + c + 1) * BLOCK].fill(0);
+                        ws[b * NR + c] = 0.0;
+                        wq[(b * NR + c) * BLOCK..(b * NR + c + 1) * BLOCK].fill(0);
                     }
                 }
             }
+            let packed = Packed { a, wq, ws };
             let mut t = t0;
             while t + 2 <= t1 {
-                // SAFETY: rows t and t + 1 exist; the weights hold kb blocks of 4 columns.
-                let acc = unsafe { tile::<S, 2>(s, [t, t + 1], k, kb) };
-                write(&acc, out, n, [t, t + 1], g, cols);
+                // SAFETY: rows t and t + 1 exist; the weights hold kb blocks of 4 columns;
+                // the columns g..g + width are ours.
+                unsafe {
+                    let acc = tile::<S, 2>(&packed, [t, t + 1]);
+                    write(&acc, out, n, [t, t + 1], g, width);
+                }
                 t += 2;
             }
             if t < t1 {
                 // SAFETY: as above, for one row.
-                let acc = unsafe { tile::<S, 1>(s, [t], k, kb) };
-                write(&acc, out, n, [t], g, cols);
+                unsafe {
+                    let acc = tile::<S, 1>(&packed, [t]);
+                    write(&acc, out, n, [t], g, width);
+                }
             }
         }
     }
 }
 
-fn write<F: Copy + Lanes, const R: usize>(
+/// What a tile reads: the activations and 4 unpacked columns of weights.
+struct Packed<'a> {
+    a: &'a Act<'a>,
+    wq: &'a [i16],
+    ws: &'a [f32],
+}
+
+/// Safety: `out` points to `m * n` values whose columns `g..g + cols` of these rows are ours.
+unsafe fn write<F: Copy + Lanes, const R: usize>(
     acc: &[F; R],
-    out: &mut [f32],
+    out: Shared<f32>,
     n: usize,
     rows: [usize; R],
     g: usize,
@@ -244,7 +307,9 @@ fn write<F: Copy + Lanes, const R: usize>(
 ) {
     for (a, &t) in acc.iter().zip(&rows) {
         let v = a.lanes();
-        out[t * n + g..t * n + g + cols].copy_from_slice(&v[..cols]);
+        // SAFETY: see above.
+        let dst = unsafe { std::slice::from_raw_parts_mut(out.0.add(t * n + g), cols) };
+        dst.copy_from_slice(&v[..cols]);
     }
 }
 
@@ -255,18 +320,14 @@ trait Lanes {
 
 /// One tile: `R` tokens x 4 columns, all blocks. Returns one `f32x4` per token.
 ///
-/// Safety: the rows exist in `s.aq` / `s.ad`, and `s.wq` / `s.ws` hold `kb` packed blocks.
+/// Safety: the rows exist in the activations, and the weights hold `kb` packed blocks.
 #[inline(always)]
-unsafe fn tile<S: Isa, const R: usize>(
-    s: &Scratch,
-    rows: [usize; R],
-    k: usize,
-    kb: usize,
-) -> [S::F; R] {
-    let a: [*const i16; R] = rows.map(|t| unsafe { s.aq.as_ptr().add(t * k) });
-    let ad: [*const f32; R] = rows.map(|t| unsafe { s.ad.as_ptr().add(t * kb) });
-    let wq = s.wq.as_ptr();
-    let ws = s.ws.as_ptr();
+unsafe fn tile<S: Isa, const R: usize>(p: &Packed<'_>, rows: [usize; R]) -> [S::F; R] {
+    let (k, kb) = (p.a.k, p.a.kb);
+    let a: [*const i16; R] = rows.map(|t| unsafe { p.a.aq.as_ptr().add(t * k) });
+    let ad: [*const f32; R] = rows.map(|t| unsafe { p.a.ad.as_ptr().add(t * kb) });
+    let wq = p.wq.as_ptr();
+    let ws = p.ws.as_ptr();
     let mut acc = [S::zero_f(); R];
     for b in 0..kb {
         unsafe {

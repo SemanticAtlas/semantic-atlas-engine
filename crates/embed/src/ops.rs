@@ -464,25 +464,94 @@ pub fn causal_attention(
     );
     let group = heads / kv_heads;
     let scale = 1.0 / (d as f32).sqrt();
+    let threads = crate::par::threads();
+    if threads > 1 && heads > 1 && seq >= CAUSAL_PARALLEL_MIN {
+        let dst = crate::par::Shared(out.as_mut_ptr());
+        crate::par::for_each(heads, &|h| {
+            let mut own = AttentionScratch::default();
+            // SAFETY: task `h` writes only the values of head `h` of every token, and `out`
+            // outlives the call.
+            unsafe {
+                causal_head(
+                    q,
+                    k,
+                    v,
+                    seq,
+                    heads,
+                    kv_heads,
+                    d,
+                    h / group,
+                    h..h + 1,
+                    scale,
+                    dst,
+                    &mut own,
+                );
+            }
+        });
+        return;
+    }
+    let dst = crate::par::Shared(out.as_mut_ptr());
+    for g in 0..kv_heads {
+        // SAFETY: one caller writes every head.
+        unsafe {
+            causal_head(
+                q,
+                k,
+                v,
+                seq,
+                heads,
+                kv_heads,
+                d,
+                g,
+                g * group..(g + 1) * group,
+                scale,
+                dst,
+                sc,
+            );
+        }
+    }
+}
+
+/// Shortest sequence for which [`causal_attention`] is shared among threads, one head per task.
+const CAUSAL_PARALLEL_MIN: usize = 16;
+
+/// Causal attention of the query heads `hs`, which all read key head `g`.
+///
+/// Safety: `out` points to `seq * heads * d` values, and no one else writes these heads.
+#[allow(clippy::too_many_arguments)]
+unsafe fn causal_head(
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    seq: usize,
+    heads: usize,
+    kv_heads: usize,
+    d: usize,
+    g: usize,
+    hs: std::ops::Range<usize>,
+    scale: f32,
+    out: crate::par::Shared<f32>,
+    sc: &mut AttentionScratch,
+) {
+    let (hd, kvd) = (heads * d, kv_heads * d);
     sc.kh.resize(seq * d, 0.0);
     sc.vh.resize(seq * d, 0.0);
     sc.s.resize(seq, 0.0);
-    for g in 0..kv_heads {
-        for j in 0..seq {
-            let at = j * kvd + g * d;
-            sc.kh[j * d..(j + 1) * d].copy_from_slice(&k[at..at + d]);
-            sc.vh[j * d..(j + 1) * d].copy_from_slice(&v[at..at + d]);
-        }
-        for h in g * group..(g + 1) * group {
-            for i in 0..seq {
-                let qi = &q[i * hd + h * d..i * hd + h * d + d];
-                let o = &mut out[i * hd + h * d..i * hd + h * d + d];
-                let s = &mut sc.s[..=i];
-                match d {
-                    64 => attend_fixed::<64>(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale),
-                    128 => attend_fixed::<128>(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale),
-                    _ => attend_any(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale, &mut sc.acc),
-                }
+    for j in 0..seq {
+        let at = j * kvd + g * d;
+        sc.kh[j * d..(j + 1) * d].copy_from_slice(&k[at..at + d]);
+        sc.vh[j * d..(j + 1) * d].copy_from_slice(&v[at..at + d]);
+    }
+    for h in hs {
+        for i in 0..seq {
+            let qi = &q[i * hd + h * d..i * hd + h * d + d];
+            // SAFETY: see above; head h of token i is ours.
+            let o = unsafe { std::slice::from_raw_parts_mut(out.0.add(i * hd + h * d), d) };
+            let s = &mut sc.s[..=i];
+            match d {
+                64 => attend_fixed::<64>(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale),
+                128 => attend_fixed::<128>(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale),
+                _ => attend_any(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale, &mut sc.acc),
             }
         }
     }

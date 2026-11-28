@@ -66,7 +66,14 @@ node scripts/prepare-models.mjs   # both models into target/models (used by the 
 
 Kernel speed on one P-core of this machine (Node 24, the same code in a standalone module, best of 25 calls, model shapes m x n x k from 24 x 1152 x 384 to 512 x 384 x 1536): 22 to 25 GMAC/s; the portable path is not used in WebAssembly. Per tile and block the kernel issues 32 `dot` instructions, 24 integer additions, 12 shuffles and the scaling, and V8 spills some registers; taking 2 or 3 tokens per tile, or 1, changed the speed by less than 5 %. Our reading is that it is bound by vector ALU throughput: WebAssembly has no 8-bit dot product without relaxed SIMD.
 
-## Measured results
+### Threads (`embed-mt.wasm`)
+
+`embed-mt.wasm` is the same crate built for `wasm32-wasip1-threads` (its standard library has atomics on the stable toolchain): it imports a shared memory (up to 4 GiB), seven WASI functions its standard library links (`random_get`, `environ_get`, `environ_sizes_get`, `clock_time_get`, `fd_write`, `proc_exit`, `sched_yield`, provided by the loader; none touches files or the network) and `wasi.thread-spawn`.
+
+- **Pool** (`par`): `sa_threads_start(n)` spawns `n` helper threads once, which wait for work on a mutex and condition variable (futexes on the shared memory). A matrix product of at least 2²⁰ multiply-adds is split into about 4 parts per thread, each a range of whole groups of 4 output columns; the causal attention of Qwen3 (16 tokens or more) is split by query head. Each part runs exactly the loop of the single-threaded code on its own columns or heads, so **the results are the bits of `embed.wasm`** (tested natively with real threads and in Node workers). The caller does tasks too and only waits for tasks already claimed, so a helper that has not started yet never delays it. One job runs at a time; a call made meanwhile (or from inside a task) runs its tasks in order.
+- **Host**: `loadEmbedder(bytes, { threads: { helpers, spawn } })`. `spawn` is called synchronously from inside the module for each thread and posts its argument (module, memory, thread id, start argument) to a new worker, which calls `runEmbedThread`. The main WebAssembly thread record of the C library is set up by `sa_threads_start` (`__wasi_init_tp`; a WASI program's `_start` does it, a library has none). The embedder must be used from a worker, since the caller waits on the shared memory.
+- **Measured** (Node 24, this machine, Qwen3-Embedding-0.6B, 256 tokens, one call): 7.8 to 9.2 s with one thread; ×1.88 with 2 threads, ×3.32 with 4, ×3.18 with 6 (the 4 E-cores and the P-core's two threads share less well). About 53 minutes for 500 notes become about 16.
+
 
 Machine: Intel Pentium Gold 8505 (1 P-core with 2 threads at up to 4.4 GHz, 4 E-cores), Linux, Node v24.7.0, shared with other workloads. Each configuration runs in its own Node process pinned to CPU 0 (the P-core), with 7 passes over the 30 inputs of spike S1 (1,204 tokens for e5, 1,065 for granite, the "long" input truncated to 512). Reproduce with `just models` then `just bench-embed` (results in `target/bench/embed.{json,md}`).
 
@@ -112,7 +119,8 @@ candle's dependencies (`rand`, `zip`) need `getrandom` on `wasm32-unknown-unknow
 - **iOS and WebKit**: not tested. `simd128` needs Safari / iOS 16.4 or later. Peak memory is about the GGUF size plus 20 MiB, which is the candidate for phones; the `f32` paths are not.
 - **Blob workers, CSP**: not tested. The module needs no fetch and no imports, so instantiating the bytes in a worker needs only `'wasm-unsafe-eval'`. Embedding is synchronous (about 0.9 s for 512 tokens on this machine), so it must run in a worker.
 - **Other machines**: speed was measured on this machine only, under shared load; reproducibility was checked on this machine only. binaryen is pinned for Linux x86_64 (`BINARYEN_DIR` can point to another version_133 install).
-- **Not supported**: batches, padding, XLM-RoBERTa position offsets, other quantizations (Q4, K-quants), threads.
+- **Not supported**: batches, padding, XLM-RoBERTa position offsets, other quantizations (Q4, K-quants).
+- **Threads**: `embed-mt.wasm` needs `SharedArrayBuffer` and shared WebAssembly memory in workers (cross-origin isolated pages; Electron apps allow them without). A trap in a helper thread leaves the caller waiting: terminate the workers. The attention of BERT and ModernBERT models, the normalisations and the activations stay on one thread.
 - **Parity margin**: granite-r2 is at 0.99958 against 0.9995 on 30 inputs; other texts may fall below.
 - A trap (out of memory) leaves the instance unusable: restart the worker.
 
