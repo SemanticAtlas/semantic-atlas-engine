@@ -32,6 +32,47 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_sim_reheat(h, alpha)` | Sets the temperature |
 | `sa_sim_drop(h)` | Releases a simulation |
 
+### Community detection
+
+Added in version 1 without breaking anything (the ABI version stays 1). The graph is always a matrix handle, which must be symmetric, without self-loops and with non-negative weights (as made by `sa_csr_symmetrize`); otherwise the call fails with a message. Membership vectors are `u32` labels, one per node.
+
+A **parameter block** is 7 `f64`: `objective` (0 modularity, 1 CPM), `resolution`, `theta`, `max_iterations` (0: until stable), `seed` (integer below 2^32), `min_size` (0 or 1: off), `runs` (consensus and hierarchy only). A null pointer gives the defaults `0, 1, 0.01, 0, 0, 0, 10`.
+
+Leiden, consensus and hierarchy return a **partition handle** holding one level (Leiden, consensus) or one level per resolution (hierarchy). Its accessors take the handle and a level index; pointers stay valid until `sa_parts_drop`.
+
+| Function | Role |
+|---|---|
+| `sa_leiden_default_params(out)` | Writes the 7 default parameters (`f64`) |
+| `sa_leiden(csr, params, initial, initial_len, fixed, fixed_len) -> handle` | Leiden; `initial` (warm start, `u32::MAX` or missing entries start alone) and `fixed` (`n` bytes, nonzero = fixed) may be null |
+| `sa_consensus(csr, params) -> handle` | Consensus of `runs` Leiden runs, with stability scores |
+| `sa_hierarchy(csr, params, resolutions, levels) -> handle` | One consensus per resolution (`levels` strictly increasing `f64`, coarse to fine); the `resolution` parameter is ignored |
+| `sa_parts_levels(h)` | Number of levels (0 for an unknown handle) |
+| `sa_parts_n(h, l)`, `sa_parts_clusters(h, l)` | Number of nodes and of clusters of level `l` |
+| `sa_parts_membership(h, l)` | Pointer to the `n` canonical labels (`u32`) |
+| `sa_parts_quality(h, l)`, `sa_parts_resolution(h, l)` | Quality on the input graph (modularity or CPM, `f64`), resolution |
+| `sa_parts_iterations(h, l)` | Iterations run, plus 2^31 if the last one changed nothing |
+| `sa_parts_cluster_stability(h, l)`, `sa_parts_node_stability(h, l)` | Pointers to the `clusters` and `n` stability scores (`f64`); null for a plain Leiden result |
+| `sa_parts_parent(h, l)`, `sa_parts_parent_overlap(h, l)` | Pointers to the `clusters` parents in level `l − 1` (`u32`) and overlaps (`f64`); null for level 0 |
+| `sa_parts_drop(h)` | Releases a partition handle |
+| `sa_modularity(csr, membership, n, resolution) -> f64`, `sa_cpm_quality(...)` | Quality of a partition; NaN on failure |
+| `sa_conductance(csr, membership, n, out) -> i32` | Conductance of each label (labels below `n`) into `out` (room for `n` `f64`); returns max label + 1, or −1 |
+| `sa_ari(a, b, n) -> f64`, `sa_ami(a, b, n, normalization) -> f64` | Agreement of two partitions; `normalization` 0 arithmetic, 1 max; NaN on failure |
+| `sa_connected_components(csr, out) -> i32` | Component labels into `out` (`n` `u32`); returns their number, or −1 |
+| `sa_merge_small_clusters(csr, membership, n, min_size, out) -> i32` | Merged canonical labels into `out` (`n` `u32`); returns the number of clusters, or −1 |
+
+The TypeScript loader exposes them on the engine object (`npm/src/communities.ts`):
+
+```ts
+const g = engine.symmetrize(engine.csrFromTriplets(n, rows, cols, weights));
+const p = engine.leiden(g, { resolution: 1, seed: 7 });           // { membership, clusterCount, quality, resolution, iterations, stable }
+const warm = engine.leiden(g2, { initialMembership: p.membership }); // nodes beyond p.membership.length start alone
+const c = engine.consensus(g, { runs: 10, minSize: 5 });          // + clusterStability, nodeStability
+const levels = engine.hierarchy(g, [0.25, 1, 4]);                 // + parent, parentOverlap per level
+engine.modularity(g, p.membership, 1); engine.cpmQuality(g, p.membership, 0.1);
+engine.conductance(g, p.membership); engine.ari(a, b); engine.ami(a, b, 'max');
+engine.connectedComponents(g); engine.mergeSmallClusters(g, p.membership, 5);
+```
+
 ## Embedding module (`embed.wasm`, ABI version 1)
 
 A separate module, loaded only by an embedding worker (`loadEmbedder` in `@semanticatlas/engine/embed`). Same conventions as above: plain C functions, its `memory`, no imports, single-threaded, `sa_alloc` / `sa_free` for inputs, handles with `0` for failure and the message at `sa_last_error_ptr()` / `sa_last_error_len()`. `sa_embed_abi_version()` returns `1`; the loader refuses any other version, and a module without this export (such as `engine.wasm`).

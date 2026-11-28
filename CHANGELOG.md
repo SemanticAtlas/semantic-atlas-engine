@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/METRICS.md`: definition, input, cost, validity and reference of every measure, and the measured benchmark results (karate club, planted partition, LFR graphs).
 - Test fixtures made by `scripts/make-community-fixtures.py` (`just community-fixtures`): LFR graphs from networkx with their ground truth, reference values from networkx and scikit-learn; the native benchmark `examples/bench_communities.rs` (20,000-node kNN-like graph: 1.16 s per Leiden run, 30 s for a 3-level hierarchy of 10-run consensuses).
 - `upstream-bugs.md`: networkx 2.8.8 `LFR_benchmark_graph` overshoots the mixing parameter.
+- `engine.wasm`: community detection exports (`sa_leiden`, `sa_consensus`, `sa_hierarchy` and the partition handle accessors `sa_parts_*`, `sa_modularity`, `sa_cpm_quality`, `sa_conductance`, `sa_ari`, `sa_ami`, `sa_connected_components`, `sa_merge_small_clusters`), added to ABI version 1 without changing existing functions ([docs/ABI.md](docs/ABI.md#community-detection)).
+- `@semanticatlas/engine`: `leiden`, `consensus`, `hierarchy`, `modularity`, `cpmQuality`, `conductance`, `ari`, `ami`, `connectedComponents`, `mergeSmallClusters`, `defaultLeidenOptions` on the engine object; loader tests on the karate club and LFR graphs, compared bit for bit with the native results (`crates/engine/tests/fixtures/native-results.json`); `scripts/bench-communities.mjs` and `just bench-communities` (1.38 s per Leiden run and 37 s for the 3-level hierarchy in Node on the 20,000-node graph).
+
+### Changed
+
+- `engine.wasm` grows from 75 KB (29 KB gzipped) to 146 KB (54 KB gzipped).
 
 ## [0.2.0] - 2026-11-28
 

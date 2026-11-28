@@ -79,7 +79,7 @@ Not a measure but the procedure behind the partitions; see [ARCHITECTURE.md](ARC
 
 ## Measured results
 
-Tests in `crates/engine/tests`:
+Tests in `crates/engine/tests` (native) and `npm/tests/communities.test.ts` (WebAssembly, the same values bit for bit):
 
 | Benchmark | Measure | Target | Result |
 |---|---|---|---|

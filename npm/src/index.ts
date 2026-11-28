@@ -5,6 +5,10 @@
  * under a strict CSP (`'wasm-unsafe-eval'`) and in mobile WebViews.
  */
 
+import { communityApi, type CommunityApi, type CommunityExports } from './communities.js';
+
+export type * from './communities.js';
+
 const ABI_VERSION = 1;
 
 export interface CsrMatrix {
@@ -102,7 +106,7 @@ export interface Simulation {
 	dispose(): void;
 }
 
-export interface Engine {
+export interface Engine extends CommunityApi {
 	readonly abiVersion: number;
 	/** Builds a CSR matrix from (row, column, weight) triplets; duplicates are summed. */
 	csrFromTriplets(n: number, rows: Uint32Array, cols: Uint32Array, vals: Float32Array): CsrMatrix;
@@ -267,6 +271,7 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 	};
 
 	return {
+		...communityApi(instance.exports as unknown as CommunityExports),
 		abiVersion: version,
 		defaultForceParams,
 		createSimulation,

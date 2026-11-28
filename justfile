@@ -49,6 +49,13 @@ community-fixtures:
     target/venv/bin/pip install --quiet networkx==2.8.8 scikit-learn==1.5.2
     target/venv/bin/python -I scripts/make-community-fixtures.py
 
+# Benchmark Leiden, consensus and hierarchy on a 20,000-node kNN-like graph, natively then in Node (pinned to CPU 0)
+bench-communities: wasm
+    cd npm && npm run build
+    cargo build --release -p semantic-atlas-engine --example bench_communities
+    taskset -c 0 target/release/examples/bench_communities 20000 10 1.0
+    node scripts/bench-communities.mjs --cpu 0
+
 # Convert the real models of the parity tests and the benchmark into target/models (no commit)
 models:
     node scripts/prepare-models.mjs
