@@ -1,5 +1,7 @@
 /**
- * TypeScript loader of the embedding module (`embed.wasm`, plain C ABI, no imports).
+ * TypeScript loader of the embedding modules (plain C ABI): `embed.wasm` (no imports, one
+ * thread) and `embed-mt.wasm` (the same with kernel threads on a shared memory, see
+ * `loadEmbedder`'s `threads` option and `runEmbedThread`).
  *
  * Meant for a dedicated Web Worker: embedding a long text takes hundreds of milliseconds. The
  * caller provides the module bytes and the model weights; nothing is fetched. Tokenization is the
@@ -63,8 +65,30 @@ export interface EmbeddingModel {
     /** Frees the weights. The model cannot be used afterwards. */
     dispose(): void;
 }
+/** What a kernel thread of `embed-mt.wasm` needs: post it to a new worker, which calls `runEmbedThread`. */
+export interface EmbedThreadStart {
+    module: WebAssembly.Module;
+    memory: WebAssembly.Memory;
+    tid: number;
+    arg: number;
+}
+export interface LoadOptions {
+    /**
+     * `embed-mt.wasm` only: kernel threads beside the caller. `spawn` is called synchronously
+     * from inside the module for each thread; it must post its argument to a new worker that
+     * calls `runEmbedThread` (Web Workers, or Node `worker_threads`), and may throw if it cannot.
+     * The threads run once their workers have started; until then the caller does their share.
+     * The embedder must then be used from a worker (the caller waits on the shared memory).
+     */
+    threads?: {
+        helpers: number;
+        spawn: (start: EmbedThreadStart) => void;
+    };
+}
 export interface Embedder {
     readonly abiVersion: number;
+    /** Kernel threads started beside the caller (always 0 with `embed.wasm`). */
+    readonly threads: number;
     /**
      * Loads a model from GGUF or safetensors bytes (copied into the module, so `weights` can be
      * dropped right after). `configJson` is the model's config.json; it may be omitted for a GGUF
@@ -80,6 +104,17 @@ export interface Embedder {
     /** `x (m x k) * w^T` with `w` in Q8_0 (`n x k`): the kernel, for tests and benchmarks. */
     q8Matmul(x: Float32Array, m: number, w: Uint8Array, n: number, k: number, path?: KernelPath): Float32Array;
 }
+/** True for `embed-mt.wasm` (it imports a shared memory), false for `embed.wasm`. */
+export declare function isThreadedEmbedModule(source: BufferSource | WebAssembly.Module): boolean;
+/**
+ * Runs a kernel thread of `embed-mt.wasm`, in the worker that received `start` from `spawn`.
+ * Never returns: the thread waits for work until its worker is terminated.
+ */
+export declare function runEmbedThread(start: EmbedThreadStart): void;
 /** Keeps the first `max - 1` ids and the last one (the final special token), like the engine. */
 export declare function truncateIds(ids: Uint32Array, max: number): Uint32Array;
-export declare function loadEmbedder(source: BufferSource | WebAssembly.Module): Promise<Embedder>;
+/**
+ * Loads `embed.wasm`, or `embed-mt.wasm` (from its bytes) with the kernel threads of
+ * `options.threads`.
+ */
+export declare function loadEmbedder(source: BufferSource | WebAssembly.Module, options?: LoadOptions): Promise<Embedder>;

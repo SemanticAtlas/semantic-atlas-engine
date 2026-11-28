@@ -148,6 +148,10 @@ A separate module, loaded only by an embedding worker (`loadEmbedder` in `@seman
 | `sa_embed_run(h, ids, n, out, truncate) -> used` | Embeds `n` token ids (`u32`, special tokens included) into `out` (`dims` floats, pooled and L2-normalised). Without `truncate`, more than `max_tokens` ids is an error; with it, the first `max_tokens - 1` ids and the last one are used. Returns the number of ids used (the host compares it with `n` to report truncation), 0 on failure |
 | `sa_embed_drop(h)` | Releases a model and its weights |
 | `sa_q8_quantize(x, rows, cols, out) -> bytes` | Q8_0 bytes of a `rows x cols` `f32` matrix (`cols` a multiple of 32), for tests and tools |
+| `sa_threads_start(n) -> count` | Starts kernel threads until `n` helpers run beside the caller; returns how many there are (always 0 in `embed.wasm`). In `embed-mt.wasm` each one is spawned through the `wasi.thread-spawn` import |
+| `sa_threads() -> count` | Kernel threads started |
 | `sa_q8_matmul(x, m, w, n, k, out, path) -> 1/0` | `out (m x n) = x (m x k) * w^T`, `w` in Q8_0: `path` 0 the fastest compiled kernel, 1 the portable one, 2 the naive reference. For tests and benchmarks |
 
 A trap (out of memory, or a bug) leaves the instance unusable: the worker should be restarted.
+
+**`embed-mt.wasm`** has the same functions and results, built for `wasm32-wasip1-threads`. Unlike `embed.wasm` it imports `env.memory` (shared, its limits in the import section), `wasi.thread-spawn` and seven WASI functions (`random_get`, `environ_get`, `environ_sizes_get`, `clock_time_get`, `fd_write`, `proc_exit`, `sched_yield`), and exports `wasi_thread_start(tid, arg)`, which a new instance on the same memory calls to run a thread. `loadEmbedder` and `runEmbedThread` in `@semanticatlas/engine/embed` provide all of these.

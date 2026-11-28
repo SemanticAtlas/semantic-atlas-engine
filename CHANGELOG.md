@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
+### Added
+
+- `embed-mt.wasm`: the embedding module with kernel threads on a shared memory (target `wasm32-wasip1-threads`, stable toolchain). Matrix products are split by groups of output columns and Qwen3's causal attention by head; results are the bits of `embed.wasm`. Qwen3-Embedding-0.6B, 256 tokens, in Node: ×1.88 with 2 threads, ×3.32 with 4.
+- Thread pool `semantic_atlas_embed::par` (`start`, `for_each`, `sequential`, `threads`): one job at a time, the caller works too, panics raised in the caller; tested natively with real threads.
+- C ABI (version unchanged): `sa_threads_start`, `sa_threads`. TypeScript: `loadEmbedder(bytes, { threads: { helpers, spawn } })`, `Embedder.threads`, `runEmbedThread`, `isThreadedEmbedModule`, type `EmbedThreadStart`; package export `./embed-mt.wasm`.
+
 ## [0.7.0] - 2026-11-28
 
 ### Added
@@ -105,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...v0.5.0
