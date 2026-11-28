@@ -201,6 +201,16 @@ impl Weights {
             .find(|k| self.q8.contains_key(k) || self.dense.contains_key(k))
     }
 
+    /// Rows and columns of a matrix, if present.
+    pub fn dims(&self, name: &str) -> Option<(usize, usize)> {
+        let key = self.key(name)?;
+        if let Some(q) = self.q8.get(&key) {
+            return Some((q.rows, q.cols));
+        }
+        let d = self.dense.get(&key)?.dims().to_vec();
+        (d.len() == 2).then(|| (d[0], d[1]))
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.key(name).is_some()
     }

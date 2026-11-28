@@ -81,6 +81,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+### Added
+
+- Qwen3 embedding models (Qwen3-Embedding-0.6B), read from Qwen's official llama.cpp GGUF as it is (configuration from the `qwen3.*` metadata): causal grouped-query attention (`ops::causal_attention`), RMS normalisation (`ops::rms_norm`), last-token pooling (`Pooling::Last`, `"last"`). Parity with transformers float32: cosine ≥ 0.9989 on 12 French and English inputs, native and wasm (spike S5, decision D14). The release-only Qwen3 tests need the model files and skip without them.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added
@@ -173,7 +179,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...v0.4.0
@@ -492,7 +499,8 @@ Written for this crate (candle-transformers' ModernBERT ignores `hidden_activati
 
 - **BERT**: word + absolute position + token type 0 embeddings, post-layer normalisation, exact GELU (`erf`), `gelu_new` / `gelu_pytorch_tanh` and `silu` also accepted.
 - **ModernBERT**: no bias, pre-layer normalisation (none before the first attention), rotary positions (`rotate_half`) with a global and a local base, global attention every `global_attn_every_n_layers` layers and a sliding window of `local_attention / 2` on each side elsewhere (only the window is computed), gated MLP with the configured `hidden_activation` (SiLU for granite).
-- Pooling (CLS or mean) and L2 normalisation in the module.
+- **Qwen3** (embedding models such as Qwen3-Embedding-0.6B; spike S5, not released): a decoder read from the **official llama.cpp GGUF** as it is (tensor names `token_embd`, `blk.N.attn_q`, …; configuration from the `qwen3.*` metadata, no `config.json`): causal attention with grouped key and value heads (16 query, 8 key heads of 128), rotary positions (`rotate_half`, base 10⁶), RMS normalisation of the queries and keys per head, SwiGLU MLP, final RMS normalisation, and the **last token's** state as the vector (the tokenizer appends `<|endoftext|>`). Queries take the instruction prefix of the model card; documents none. Against `transformers` float32 on the official safetensors, 12 FR/EN inputs up to 457 tokens: cosine ≥ 0.9989 (Q8 products, native and wasm) and ≥ 0.9994 (`linear: 'f32'`).
+- Pooling (CLS, mean or last token) and L2 normalisation in the module.
 - **Truncation is never silent**: `embed` refuses more than `maxTokens` ids; `embedTruncating` keeps the first `maxTokens - 1` ids and the last one (the final special token, as the reference does) and reports it.
 
 candle-core is used to read GGUF files and for the `f32` matrix products of the `linear: 'f32'` path. The hot loops are ours, on `f32` slices: the Q8 kernel, attention, layer normalisation, rotary positions, GELU and SiLU with a polynomial `exp` (relative error below 3e-7) and `erf` (absolute error below 4e-7). Every sum runs in a fixed order without fused multiply-add, so a given input gives the same bits on every run.

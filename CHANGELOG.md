@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+### Added
+
+- Qwen3 embedding models (Qwen3-Embedding-0.6B), read from Qwen's official llama.cpp GGUF as it is (configuration from the `qwen3.*` metadata): causal grouped-query attention (`ops::causal_attention`), RMS normalisation (`ops::rms_norm`), last-token pooling (`Pooling::Last`, `"last"`). Parity with transformers float32: cosine ≥ 0.9989 on 12 French and English inputs, native and wasm (spike S5, decision D14). The release-only Qwen3 tests need the model files and skip without them.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added
@@ -99,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...v0.4.0

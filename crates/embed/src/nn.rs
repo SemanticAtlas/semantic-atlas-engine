@@ -218,9 +218,11 @@ impl Act {
 }
 
 /// Pooled, L2-normalised vector of `(seq, h)` hidden states.
-pub(crate) fn pool(x: &[f32], h: usize, cls: bool) -> Vec<f32> {
-    let mut v = if cls {
+pub(crate) fn pool(x: &[f32], h: usize, pooling: crate::Pooling) -> Vec<f32> {
+    let mut v = if pooling == crate::Pooling::Cls {
         x[..h].to_vec()
+    } else if pooling == crate::Pooling::Last {
+        x[x.len() - h..].to_vec()
     } else {
         let mut acc = vec![0f32; h];
         for row in x.chunks_exact(h) {
