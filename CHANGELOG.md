@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `knn`: exact k nearest neighbours of L2-normalised vectors (cosine = dot product), ties broken by index, as lists, a directed CSR weighted by similarity, and its union or mutual symmetrisation; `default_k(n) = clamp(round(sqrt(n)), 5, 15)`; a blocked 2 x 4 dot-product kernel with WebAssembly `simd128`, SSE2 and portable paths, bit-identical; the `NeighbourSearch` trait for a later approximate index.
+- `similarity`: distribution of the similarities of seeded random pairs (exact when there are few pairs), centiles, centile of a similarity, near duplicates (above a high centile and an absolute floor, from the kNN lists), isolation (`1 -` nearest similarity).
+- `hubness`: k-occurrence, its skewness, and three corrections that re-rank candidate kNN lists (mutual kNN, shared nearest neighbours, local scaling), returning the corrected lists and a weighted symmetric CSR.
+- `centrality`: in and out degrees and strengths, PageRank (damping, uniform dangling mass, optional personalisation, networkx stopping rule), betweenness (Brandes; unweighted and weighted; networkx rescaling) and its estimate from seeded sampled sources.
+- `structure`: k-core numbers, articulation points and bridges (iterative depth-first search); `connected`: connected components.
+- `roles`: participation coefficient, within-module degree z-score and the roles R1 to R7 of Guimera and Amaral (2005), with a core / connector / peripheral simplification.
+- `silhouette`: cosine silhouette per node, per cluster and overall, exact in O(n K d) through cluster sums, or for a seeded sample of nodes.
+- C ABI of these measures in `engine.wasm` (still ABI version 1) and their TypeScript wrappers (`knnGraph`, `similarityCentiles`, `nearDuplicates`, `hubness`, `correctHubs`, `degrees`, `pagerank`, `betweenness`, `coreNumbers`, `articulationPoints`, `bridges`, `roles`, `silhouette`, `isolation`, `defaultK`), with loader tests against the networkx references and the native results (bit for bit).
+- Benchmarks of the measures, native and WebAssembly (`just bench-metrics`): exact kNN of 5,000 x 384 vectors in 0.96 s in `engine.wasm`, 20,000 in 15 s; on 20,000 nodes and 442,580 links, PageRank in 10 ms, betweenness from 512 sampled sources in 3.0 s, k-core in 0.14 s, exact silhouette (50 clusters) in 0.27 s.
+- `docs/METRICS.md`: definition, input, complexity, validity and reference of every measure.
+- networkx 2.8.8 reference values (`scripts/make-graph-references.py`, committed JSON fixture) and a native fixture of every measure on one small case.
 - Weekly Dependabot updates for Cargo, npm tooling and GitHub Actions.
 
 ## [0.2.0] - 2026-11-28

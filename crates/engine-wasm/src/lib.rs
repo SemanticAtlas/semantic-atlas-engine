@@ -6,6 +6,8 @@
 //! are dropped. The module is single-threaded.
 #![allow(clippy::missing_safety_doc)] // the safety contract is the same for every export, see below
 
+pub mod metrics;
+
 use semantic_atlas_engine::graph::Csr;
 use semantic_atlas_engine::physics::{ForceParams, Simulation};
 use semantic_atlas_engine::rng::Rng;
