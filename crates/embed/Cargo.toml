@@ -1,0 +1,30 @@
+[package]
+name = "semantic-atlas-embed"
+description = "Sentence-embedding inference (BERT and ModernBERT encoders, Q8_0 weights) for WebAssembly and native targets."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+candle-core = { version = "=0.11.1", default-features = false }
+half = "2.7"
+safetensors = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+half = "2.7"
+proptest = "1"
+
+# candle pulls getrandom 0.3 (through rand) and 0.4 (through zip, which enables its `wasm_js`
+# feature). getrandom 0.3 needs the same feature to compile for wasm32-unknown-unknown. Inference
+# never asks for random numbers, so link-time optimisation removes that code and the module keeps
+# no imports (checked by scripts/build-wasm.sh). See docs/EMBEDDINGS.md.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }

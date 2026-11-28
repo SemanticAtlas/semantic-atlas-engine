@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/engine-wasm"]
+members = ["crates/engine", "crates/engine-wasm", "crates/embed", "crates/embed-wasm", "crates/convert"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,3 +29,8 @@ codegen-units = 1
 panic = "abort"
 strip = true
 debug = false
+
+# embed.wasm: speed first (the kernels need inlining and unrolling); engine.wasm keeps "s".
+[profile.release-embed]
+inherits = "release"
+opt-level = 3

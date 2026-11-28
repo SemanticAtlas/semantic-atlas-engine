@@ -16,13 +16,14 @@ fmt:
 # Clippy, native and WebAssembly, warnings as errors
 clippy:
     cargo clippy --locked --all-targets -- -D warnings
-    cargo clippy --locked --target wasm32-unknown-unknown -p semantic-atlas-engine-wasm -- -D warnings
+    cargo clippy --locked --target wasm32-unknown-unknown -p semantic-atlas-engine-wasm -p semantic-atlas-embed-wasm -- -D warnings
 
-# Rust tests (unit and property)
+# Rust tests (unit and property); the real-model parity tests run in release (skipped without models)
 test-rust:
     cargo test --locked
+    cargo test --locked --release -p semantic-atlas-embed --test real
 
-# Build engine.wasm into the npm package
+# Build engine.wasm and embed.wasm into the npm package (fetches the pinned binaryen once)
 wasm:
     ./scripts/build-wasm.sh
 
@@ -30,13 +31,17 @@ wasm:
 test-js: wasm
     cd npm && npm run typecheck && npm test && npm run build
 
-# Two clean builds must give the same engine.wasm
+# Two clean builds must give the same engine.wasm and embed.wasm
 reproducible:
     ./scripts/check-reproducible.sh
 
 # Regenerate llms.txt and llms-full.txt
 docs:
     node scripts/build-llms.mjs
+
+# Regenerate the tiny test encoders and their float64 reference (needs Python with numpy)
+fixtures:
+    python3 -I scripts/make-tiny-models.py
 
 # Everything CI runs; run it before committing
 check: fmt clippy test-rust test-js reproducible docs

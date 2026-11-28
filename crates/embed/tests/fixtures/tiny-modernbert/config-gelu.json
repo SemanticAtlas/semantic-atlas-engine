@@ -1,0 +1,22 @@
+{
+ "architectures": [
+  "ModernBertModel"
+ ],
+ "attention_bias": false,
+ "classifier_pooling": "cls",
+ "global_attn_every_n_layers": 2,
+ "global_rope_theta": 160000.0,
+ "hidden_activation": "gelu",
+ "hidden_size": 32,
+ "intermediate_size": 64,
+ "local_attention": 4,
+ "local_rope_theta": 10000.0,
+ "max_position_embeddings": 64,
+ "mlp_bias": false,
+ "model_type": "modernbert",
+ "norm_bias": false,
+ "norm_eps": 1e-05,
+ "num_attention_heads": 4,
+ "num_hidden_layers": 3,
+ "vocab_size": 50
+}
