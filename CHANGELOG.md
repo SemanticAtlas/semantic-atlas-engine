@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
 
 - `knn`: exact k nearest neighbours of L2-normalised vectors (cosine = dot product), ties broken by index, as lists, a directed CSR weighted by similarity, and its union or mutual symmetrisation; `default_k(n) = clamp(round(sqrt(n)), 5, 15)`; a blocked 2 x 4 dot-product kernel with WebAssembly `simd128`, SSE2 and portable paths, bit-identical; the `NeighbourSearch` trait for a later approximate index.
@@ -62,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/releases/tag/v0.1.0

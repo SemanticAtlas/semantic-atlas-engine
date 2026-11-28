@@ -9,10 +9,10 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
-> **Status: early development (0.2.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.2.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
+> **Status: early development (0.3.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.3.0"` (built `dist/`, `engine.wasm` and `embed.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, the 2D force simulation (Barnes-Hut) in `engine.wasm` (75 KB, 29 KB gzipped), and local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in the separate `embed.wasm` (783 KB, 270 KB gzipped), see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 >
-> **Unreleased**: graph and vector measures in `engine.wasm` (64 KB gzipped): exact kNN graphs (5,000 x 384 vectors in about 1 s), similarity centiles and near duplicates, hubness and its corrections, PageRank, betweenness, k-core, articulation points, bridges, roles and silhouette. See [docs/METRICS.md](docs/METRICS.md).
-> **Unreleased**: community detection in `engine.wasm` (146 KB, 54 KB gzipped): Leiden (modularity with resolution, CPM, warm start, fixed nodes, small-cluster merging), consensus of several runs with stability scores, hierarchies over resolutions, and the measures modularity, CPM, conductance, ARI, AMI and connected components. Deterministic natively and in WebAssembly, bit for bit. See [docs/METRICS.md](docs/METRICS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#community-detection).
+> **0.3.0**: graph and vector measures in `engine.wasm` (64 KB gzipped): exact kNN graphs (5,000 x 384 vectors in about 1 s), similarity centiles and near duplicates, hubness and its corrections, PageRank, betweenness, k-core, articulation points, bridges, roles and silhouette. See [docs/METRICS.md](docs/METRICS.md).
+> **0.3.0**: community detection in `engine.wasm` (146 KB, 54 KB gzipped): Leiden (modularity with resolution, CPM, warm start, fixed nodes, small-cluster merging), consensus of several runs with stability scores, hierarchies over resolutions, and the measures modularity, CPM, conductance, ARI, AMI and connected components. Deterministic natively and in WebAssembly, bit for bit. See [docs/METRICS.md](docs/METRICS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#community-detection).
 
 ## Principles
 
@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
 
 - `knn`: exact k nearest neighbours of L2-normalised vectors (cosine = dot product), ties broken by index, as lists, a directed CSR weighted by similarity, and its union or mutual symmetrisation; `default_k(n) = clamp(round(sqrt(n)), 5, 15)`; a blocked 2 x 4 dot-product kernel with WebAssembly `simd128`, SSE2 and portable paths, bit-identical; the `NeighbourSearch` trait for a later approximate index.
@@ -135,7 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/releases/tag/v0.1.0
 
