@@ -27,4 +27,4 @@ proptest = "1"
 # never asks for random numbers, so link-time optimisation removes that code and the module keeps
 # no imports (checked by scripts/build-wasm.sh). See docs/EMBEDDINGS.md.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
