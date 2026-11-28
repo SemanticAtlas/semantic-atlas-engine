@@ -40,7 +40,7 @@
 		"@huggingface/tokenizers": "0.2.0",
 		"@types/node": "22.20.7",
 		"fast-check": "4.11.0",
-		"typescript": "6.0.3",
+		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}
 }
