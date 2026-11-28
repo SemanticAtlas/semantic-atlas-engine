@@ -187,6 +187,15 @@ pub unsafe extern "C" fn sa_rng_fill(seed: u32, out: *mut u32, len: u32) {
     }
 }
 
+/// A slice of `n` values at `ptr`, or an empty slice for a null pointer.
+unsafe fn slice_or_empty<'a, T>(ptr: *const T, n: usize) -> &'a [T] {
+    if ptr.is_null() || n == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr, n) }
+    }
+}
+
 fn store_sim(sim: Simulation) -> u32 {
     SIMS.with(|c| {
         let mut c = c.borrow_mut();
@@ -259,6 +268,71 @@ pub unsafe extern "C" fn sa_sim_new(csr: u32, params: *const f32, seed: u32) -> 
     }
     with_csr(csr, |m| Simulation::new(m, params, seed))
         .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
+}
+
+/// Like `sa_sim_new`, with each link's stiffness multiplied by its weight in `csr`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_new_weighted(csr: u32, params: *const f32, seed: u32) -> u32 {
+    let params = unsafe { read_params(params) };
+    if params.values().iter().any(|v| !v.is_finite()) {
+        return fail(&"simulation parameters must be finite");
+    }
+    with_csr(csr, |m| Simulation::with_weights(m, params, seed))
+        .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
+}
+
+/// Moves every node to `x[i], y[i]` (`n` values each); returns 1, or 0 on failure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_set_positions(
+    handle: u32,
+    x: *const f32,
+    y: *const f32,
+    n: u32,
+) -> u32 {
+    let (x, y) = unsafe { (slice_or_empty(x, n as usize), slice_or_empty(y, n as usize)) };
+    match with_sim(handle, |s| s.set_positions(x, y)) {
+        Some(Ok(())) => 1,
+        Some(Err(e)) => fail(&e),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Sets the group of each node (`n` values) for the cohesion force; returns 1, or 0 on failure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_set_groups(handle: u32, groups: *const u32, n: u32) -> u32 {
+    let groups = unsafe { slice_or_empty(groups, n as usize) };
+    match with_sim(handle, |s| s.set_groups(groups)) {
+        Some(Ok(())) => 1,
+        Some(Err(e)) => fail(&e),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Sets the target of each node (`n` values each) for the anchoring force; returns 1, or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_set_anchors(
+    handle: u32,
+    x: *const f32,
+    y: *const f32,
+    n: u32,
+) -> u32 {
+    let (x, y) = unsafe { (slice_or_empty(x, n as usize), slice_or_empty(y, n as usize)) };
+    match with_sim(handle, |s| s.set_anchors(x, y)) {
+        Some(Ok(())) => 1,
+        Some(Err(e)) => fail(&e),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Sets cohesion (0 to 1), anchoring (0 to 1) and the collision radius; returns 1, or 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_set_extra(handle: u32, cohesion: f32, anchor: f32, collide: f32) -> u32 {
+    with_sim(handle, |s| {
+        s.set_cohesion(cohesion);
+        s.set_anchor(anchor);
+        s.set_collide(collide);
+    })
+    .map_or_else(|| fail(&"unknown simulation handle"), |()| 1)
 }
 
 /// Replaces the parameters of a simulation; returns 1, or 0 on failure.

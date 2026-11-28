@@ -31,6 +31,11 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_sim_pin(h, i, x, y) -> 1/0`, `sa_sim_unpin(h, i) -> 1/0` | Fixes or releases node `i` |
 | `sa_sim_reheat(h, alpha)` | Sets the temperature |
 | `sa_sim_drop(h)` | Releases a simulation |
+| `sa_sim_new_weighted(csr, params, seed) -> handle` | Like `sa_sim_new`, each link's stiffness multiplied by its weight |
+| `sa_sim_set_positions(h, x, y, n) -> 1/0` | Moves every node (`n` `f32` each) |
+| `sa_sim_set_groups(h, groups, n) -> 1/0` | Group of each node (`u32`), for cohesion |
+| `sa_sim_set_anchors(h, x, y, n) -> 1/0` | Target of each node, for anchoring |
+| `sa_sim_set_extra(h, cohesion, anchor, collide) -> 1/0` | Cohesion and anchoring (0 to 1, clamped), collision radius |
 
 ## Graph and vector measures (`engine.wasm`, ABI version 1)
 

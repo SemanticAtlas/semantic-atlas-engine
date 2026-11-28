@@ -56,6 +56,11 @@ interface Exports {
 	sa_sim_unpin(handle: number, i: number): number;
 	sa_sim_reheat(handle: number, alpha: number): void;
 	sa_sim_drop(handle: number): void;
+	sa_sim_new_weighted(csr: number, params: number, seed: number): number;
+	sa_sim_set_positions(handle: number, x: number, y: number, n: number): number;
+	sa_sim_set_groups(handle: number, groups: number, n: number): number;
+	sa_sim_set_anchors(handle: number, x: number, y: number, n: number): number;
+	sa_sim_set_extra(handle: number, cohesion: number, anchor: number, collide: number): number;
 }
 
 /** Parameters of the force simulation (see the engine's `physics` module). */
@@ -109,7 +114,27 @@ export interface Simulation {
 	reheat(alpha: number): void;
 	setParams(params: Partial<ForceParams>): void;
 	params(): ForceParams;
+	/** Moves every node (length n each), for example to a projection. */
+	setPositions(x: Float32Array, y: Float32Array): void;
+	/** Group of each node, for the cohesion force. */
+	setGroups(groups: Uint32Array): void;
+	/** Target of each node, for the anchoring force. */
+	setAnchors(x: Float32Array, y: Float32Array): void;
+	/** Cohesion 0 to 1 (pull to the group's centre), anchoring 0 to 1 (spring to the target, other forces fading), collision radius. */
+	setForces(forces: Partial<ExtraForces>): void;
+	forces(): ExtraForces;
 	dispose(): void;
+}
+
+export interface ExtraForces {
+	cohesion: number;
+	anchor: number;
+	collide: number;
+}
+
+export interface SimulationOptions {
+	/** Multiply each link's stiffness by its weight (for example a similarity). */
+	weighted?: boolean;
 }
 
 export interface Engine extends Metrics, CommunityApi, ProjectionApi {
@@ -125,7 +150,7 @@ export interface Engine extends Metrics, CommunityApi, ProjectionApi {
 	memoryBytes(): number;
 	defaultForceParams(): ForceParams;
 	/** Starts a force simulation on the links of `m` (use a symmetric matrix). */
-	createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number): Simulation;
+	createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number, options?: SimulationOptions): Simulation;
 }
 
 type TypedArray = Uint32Array | Float32Array;
@@ -218,7 +243,7 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 		}
 	};
 
-	const createSimulation = (m: CsrMatrix, overrides: Partial<ForceParams> = {}, seed = 0): Simulation => {
+	const createSimulation = (m: CsrMatrix, overrides: Partial<ForceParams> = {}, seed = 0, options: SimulationOptions = {}): Simulation => {
 		let current: ForceParams = { ...defaultForceParams(), ...overrides };
 		const rows = new Uint32Array(m.targets.length);
 		for (let i = 0; i < m.n; i++) rows.fill(i, m.offsets[i]!, m.offsets[i + 1]!);
@@ -226,7 +251,7 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 		if (csr === 0) throw new Error(lastError());
 		let handle: number;
 		try {
-			handle = withParams(current, (p) => x.sa_sim_new(csr, p, seed >>> 0));
+			handle = withParams(current, (p) => (options.weighted ? x.sa_sim_new_weighted(csr, p, seed >>> 0) : x.sa_sim_new(csr, p, seed >>> 0)));
 		} finally {
 			x.sa_csr_drop(csr);
 		}
@@ -239,6 +264,11 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 		};
 		const check = (ok: number): void => {
 			if (ok === 0) throw new Error(lastError());
+		};
+		let extra: ExtraForces = { cohesion: 0, anchor: 0, collide: 0 };
+		const pair = (px: Float32Array, py: Float32Array, f: (h: number, a: number, b: number) => number): void => {
+			if (px.length !== n || py.length !== n) throw new Error('one value per node is expected');
+			check(withInputs([px, py], ([a, b]) => f(live(), a!, b!)));
 		};
 		return {
 			n,
@@ -269,6 +299,22 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 				current = next;
 			},
 			params: () => ({ ...current }),
+			setPositions(px, py) {
+				pair(px, py, (h, a, b) => x.sa_sim_set_positions(h, a, b, n));
+			},
+			setAnchors(px, py) {
+				pair(px, py, (h, a, b) => x.sa_sim_set_anchors(h, a, b, n));
+			},
+			setGroups(groups) {
+				if (groups.length !== n) throw new Error('one value per node is expected');
+				check(withInputs([groups], ([g]) => x.sa_sim_set_groups(live(), g!, n)));
+			},
+			setForces(forces) {
+				const next = { ...extra, ...forces };
+				check(x.sa_sim_set_extra(live(), next.cohesion, next.anchor, next.collide));
+				extra = next;
+			},
+			forces: () => ({ ...extra }),
 			dispose() {
 				if (!disposed) x.sa_sim_drop(handle);
 				disposed = true;

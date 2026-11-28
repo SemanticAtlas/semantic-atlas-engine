@@ -101,3 +101,61 @@ describe('force simulation', () => {
 		sim.dispose();
 	});
 });
+
+describe('forces of the free physics view', () => {
+	it('starts from given positions and keeps the nodes at their anchors at anchoring 1', () => {
+		const n = 30;
+		const sim = engine.createSimulation(ring(n), {}, 1, { weighted: true });
+		try {
+			const ax = Float32Array.from({ length: n }, (_, i) => 100 * Math.cos(i));
+			const ay = Float32Array.from({ length: n }, (_, i) => 100 * Math.sin(i * 1.7));
+			sim.setPositions(ax, ay);
+			expect([...sim.positions().x]).toEqual([...ax]);
+			sim.setAnchors(ax, ay);
+			sim.setForces({ anchor: 1 });
+			expect(sim.forces()).toEqual({ cohesion: 0, anchor: 1, collide: 0 });
+			sim.step(400);
+			const { x, y } = sim.positions();
+			const mean = x.reduce((s, v, i) => s + Math.hypot(v - ax[i]!, y[i]! - ay[i]!), 0) / n;
+			expect(mean).toBeLessThan(0.02 * 200 * Math.SQRT2);
+		} finally {
+			sim.dispose();
+		}
+	});
+
+	it('pulls groups together with cohesion', () => {
+		const n = 40;
+		const groups = Uint32Array.from({ length: n }, (_, i) => (i < n / 2 ? 0 : 1));
+		const spread = (cohesion: number): number => {
+			const sim = engine.createSimulation(ring(n), {}, 1);
+			try {
+				sim.setGroups(groups);
+				sim.setForces({ cohesion });
+				sim.step(1000);
+				const { x, y } = sim.positions();
+				let intra = 0;
+				let inter = 0;
+				for (let i = 0; i < n; i++)
+					for (let j = i + 1; j < n; j++) {
+						const d = Math.hypot(x[i]! - x[j]!, y[i]! - y[j]!);
+						if (groups[i] === groups[j]) intra += d;
+						else inter += d;
+					}
+				return intra / inter;
+			} finally {
+				sim.dispose();
+			}
+		};
+		expect(spread(1)).toBeLessThan(0.7 * spread(0));
+	});
+
+	it('rejects inputs of the wrong length', () => {
+		const sim = engine.createSimulation(ring(5));
+		try {
+			expect(() => sim.setPositions(new Float32Array(4), new Float32Array(4))).toThrow();
+			expect(() => sim.setGroups(new Uint32Array(6))).toThrow();
+		} finally {
+			sim.dispose();
+		}
+	});
+});

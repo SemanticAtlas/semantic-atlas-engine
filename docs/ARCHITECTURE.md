@@ -19,9 +19,17 @@ The model follows d3-force, so layouts behave like the graph views users know:
 - a centre force pulls towards the origin, and velocity decays at each tick;
 - the temperature `alpha` falls from 1 to `alpha_min` in `cooling_ticks` ticks. Once stable, the simulation no longer moves until it is reheated, so it costs nothing at rest.
 
-Nodes start on a phyllotaxis spiral, which is deterministic. The seed only drives the tiny moves that separate coincident nodes. Everything is computed in `f32` in a fixed order, so the same input gives the same positions bit for bit. Measured in WebAssembly (Node 24, one core): 2.7 ms per tick for 2,000 nodes.
+Forces for the free physics view (engine 0.5.0), all optional:
 
-Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
+- **weighted links** (`Simulation::with_weights`, `createSimulation(m, params, seed, { weighted: true })`): each link's stiffness is multiplied by its weight, for example the similarity of two notes;
+- **cohesion**, 0 to 1: each node is pulled towards the current centre of its group (`set_groups`) by `0.1 × cohesion × alpha` of the gap per tick;
+- **anchoring**, 0 to 1: each node is pulled towards its target (`set_anchors`, for example a projection) by `anchor × alpha` of the gap, while the other forces fade by `1 − 0.95 × anchor`. At 1 the nodes stay at their targets (mean deviation under 2 % of the map in the tests) and still move a little; at 0 only the physics acts;
+- **collision**: nodes are kept `2 × radius` apart, using a grid of cells of that size. The correction moves positions rather than velocities, so it adds no kinetic energy and the energy keeps decreasing with every force on;
+- **starting positions** (`set_positions`), for example from a projection.
+
+Nodes start on a phyllotaxis spiral, which is deterministic, unless positions are given. The seed only drives the tiny moves that separate coincident nodes. Everything is computed in `f32` in a fixed order, so the same input gives the same positions bit for bit. Measured in WebAssembly (Node 24, one core): 2.7 ms per tick for 2,000 nodes.
+
+Tests cover: determinism (with every force), the specification's thresholds (section 8.4: energy decreasing on at least 95 % of the ticks once `alpha < 0.3` and stable within 300 ticks with every force on; cohesion 0 to 1 lowering the intra / inter group distance ratio by more than 30 %; anchoring 1 within 2 % of the map's diameter), collision, weighted links, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
 
 ## Measures (`knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette`)
 

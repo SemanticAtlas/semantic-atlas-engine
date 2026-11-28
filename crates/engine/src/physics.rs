@@ -7,6 +7,11 @@
 //! enough (`theta`), and the velocity decays at each tick. Each tick lowers `alpha`; once it is
 //! below `alpha_min` the simulation is stable and stops moving until it is reheated.
 //!
+//! Optional forces for the free physics view: weighted links ([`Simulation::with_weights`],
+//! stiffness proportional to the edge weight), **cohesion** (pull towards the current centre of
+//! the node's group), **anchoring** (spring towards a target position, such as a projection of
+//! the notes) and **collision** (nodes kept `2 × radius` apart).
+//!
 //! Everything is computed in `f32` in a fixed order, so a given graph, parameter set and seed
 //! give the same positions bit for bit, natively and in WebAssembly.
 
@@ -114,7 +119,32 @@ pub struct Simulation {
     rng: Rng,
     quads: Vec<Quad>,
     points: Vec<u32>,
+    /// Group of each node (cohesion), empty when none.
+    group: Vec<u32>,
+    group_count: usize,
+    cohesion: f32,
+    anchor_x: Vec<f32>,
+    anchor_y: Vec<f32>,
+    anchor: f32,
+    collide: f32,
 }
+
+/// Error of a setter: the input does not match the simulation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SizeMismatch;
+
+impl core::fmt::Display for SizeMismatch {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("one value per node is expected")
+    }
+}
+
+/// Strength of the cohesion force at cohesion 1 (share of the gap to the group's centre per tick, times alpha).
+const COHESION_K: f32 = 0.1;
+/// Share of the other forces removed at anchoring 1.
+const ANCHOR_FADE: f32 = 0.95;
+/// Strength of the collision correction (as in d3's `forceCollide`).
+const COLLIDE_STRENGTH: f32 = 0.7;
 
 impl Simulation {
     /// Starts a simulation on the undirected graph `graph` (each entry `i -> j` with `i != j`
@@ -124,34 +154,52 @@ impl Simulation {
     /// random moves that separate coincident nodes.
     #[must_use]
     pub fn new(graph: &Csr, params: ForceParams, seed: u32) -> Self {
+        Self::build(graph, params, seed, false)
+    }
+
+    /// Like [`Simulation::new`], but the stiffness of each link is multiplied by its weight
+    /// (the larger of the two directions), for example the similarity of two notes.
+    #[must_use]
+    pub fn with_weights(graph: &Csr, params: ForceParams, seed: u32) -> Self {
+        Self::build(graph, params, seed, true)
+    }
+
+    fn build(graph: &Csr, params: ForceParams, seed: u32, weighted: bool) -> Self {
         let n = graph.n();
         let mut degree = vec![0u32; n];
-        let mut pairs = Vec::new();
+        let mut pairs: Vec<(u32, u32, f32)> = Vec::new();
         for i in 0..n {
-            for &j in graph.row(i).0 {
+            let (targets, weights) = graph.row(i);
+            for (&j, &raw) in targets.iter().zip(weights) {
                 let j = j as usize;
                 if j == i {
                     continue;
                 }
-                let (a, b) = if i < j { (i, j) } else { (j, i) };
-                pairs.push((a as u32, b as u32));
+                let (lo, hi) = if i < j { (i, j) } else { (j, i) };
+                let weight = if weighted && raw.is_finite() {
+                    raw.max(0.0)
+                } else {
+                    1.0
+                };
+                pairs.push((lo as u32, hi as u32, weight));
             }
         }
-        pairs.sort_unstable();
-        pairs.dedup();
-        for &(a, b) in &pairs {
+        // Same pair twice (both directions): keep one, with the larger weight.
+        pairs.sort_unstable_by(|p, q| (p.0, p.1).cmp(&(q.0, q.1)).then(q.2.total_cmp(&p.2)));
+        pairs.dedup_by(|p, q| p.0 == q.0 && p.1 == q.1);
+        for &(a, b, _) in &pairs {
             degree[a as usize] += 1;
             degree[b as usize] += 1;
         }
         let links = pairs
             .iter()
-            .map(|&(a, b)| {
+            .map(|&(a, b, w)| {
                 let (da, db) = (degree[a as usize] as f32, degree[b as usize] as f32);
                 Link {
                     a,
                     b,
                     bias: da / (da + db),
-                    strength: params.link_strength / da.min(db),
+                    strength: params.link_strength * w / da.min(db),
                 }
             })
             .collect();
@@ -180,7 +228,89 @@ impl Simulation {
             rng: Rng::new(seed),
             quads: Vec::new(),
             points: Vec::new(),
+            group: Vec::new(),
+            group_count: 0,
+            cohesion: 0.0,
+            anchor_x: Vec::new(),
+            anchor_y: Vec::new(),
+            anchor: 0.0,
+            collide: 0.0,
         }
+    }
+
+    /// Moves every node to the given positions (for example a projection) and stops it.
+    ///
+    /// # Errors
+    /// [`SizeMismatch`] unless there is one value per node.
+    pub fn set_positions(&mut self, x: &[f32], y: &[f32]) -> Result<(), SizeMismatch> {
+        if x.len() != self.n() || y.len() != self.n() || !x.iter().chain(y).all(|v| v.is_finite()) {
+            return Err(SizeMismatch);
+        }
+        self.x.copy_from_slice(x);
+        self.y.copy_from_slice(y);
+        self.vx.fill(0.0);
+        self.vy.fill(0.0);
+        for (i, f) in self.fixed.iter_mut().enumerate() {
+            if f.is_some() {
+                *f = Some((x[i], y[i]));
+            }
+        }
+        Ok(())
+    }
+
+    /// Sets the group of each node, for the cohesion force.
+    ///
+    /// # Errors
+    /// [`SizeMismatch`] unless there is one group per node.
+    pub fn set_groups(&mut self, group: &[u32]) -> Result<(), SizeMismatch> {
+        if group.len() != self.n() {
+            return Err(SizeMismatch);
+        }
+        self.group = group.to_vec();
+        self.group_count = group.iter().map(|&g| g as usize + 1).max().unwrap_or(0);
+        Ok(())
+    }
+
+    /// Cohesion, 0 to 1: pull of each node towards the current centre of its group.
+    pub fn set_cohesion(&mut self, cohesion: f32) {
+        self.cohesion = if cohesion.is_finite() {
+            cohesion.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Target position of each node, for the anchoring force.
+    ///
+    /// # Errors
+    /// [`SizeMismatch`] unless there is one finite value per node.
+    pub fn set_anchors(&mut self, x: &[f32], y: &[f32]) -> Result<(), SizeMismatch> {
+        if x.len() != self.n() || y.len() != self.n() || !x.iter().chain(y).all(|v| v.is_finite()) {
+            return Err(SizeMismatch);
+        }
+        self.anchor_x = x.to_vec();
+        self.anchor_y = y.to_vec();
+        Ok(())
+    }
+
+    /// Anchoring, 0 to 1: spring of each node towards its target, while the other forces fade
+    /// (to 5 % at 1). At 1 the nodes stay at their targets, still moving a little; at 0 only
+    /// the other forces act.
+    pub fn set_anchor(&mut self, anchor: f32) {
+        self.anchor = if anchor.is_finite() {
+            anchor.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Collision radius: nodes are kept `2 × radius` apart (0: no collision).
+    pub fn set_collide(&mut self, radius: f32) {
+        self.collide = if radius.is_finite() {
+            radius.max(0.0)
+        } else {
+            0.0
+        };
     }
 
     /// Number of nodes.
@@ -307,11 +437,14 @@ impl Simulation {
                 self.apply_charge_barnes_hut();
             }
         }
-        let k = self.params.center * self.alpha;
+        let k = self.params.center * self.free_alpha();
         for i in 0..self.n() {
             self.vx[i] -= self.x[i] * k;
             self.vy[i] -= self.y[i] * k;
         }
+        self.apply_cohesion();
+        self.apply_anchor();
+        self.apply_collide();
         let keep = 1.0 - self.params.velocity_decay;
         for i in 0..self.n() {
             if let Some((fx, fy)) = self.fixed[i] {
@@ -324,6 +457,115 @@ impl Simulation {
                 self.vy[i] *= keep;
                 self.x[i] += self.vx[i];
                 self.y[i] += self.vy[i];
+            }
+        }
+    }
+
+    /// Temperature of the forces other than anchoring: they fade as the anchoring grows, so that
+    /// at anchoring 1 the nodes stay at their targets (5 % of the other forces remain).
+    fn free_alpha(&self) -> f32 {
+        if self.anchor_x.is_empty() {
+            self.alpha
+        } else {
+            self.alpha * (1.0 - ANCHOR_FADE * self.anchor)
+        }
+    }
+
+    fn apply_cohesion(&mut self) {
+        if self.cohesion <= 0.0 || self.group.is_empty() {
+            return;
+        }
+        let g = self.group_count;
+        let (mut sx, mut sy, mut count) = (vec![0.0f32; g], vec![0.0f32; g], vec![0.0f32; g]);
+        for i in 0..self.n() {
+            let c = self.group[i] as usize;
+            sx[c] += self.x[i];
+            sy[c] += self.y[i];
+            count[c] += 1.0;
+        }
+        let k = self.cohesion * COHESION_K * self.free_alpha();
+        for i in 0..self.n() {
+            let c = self.group[i] as usize;
+            self.vx[i] += (sx[c] / count[c] - self.x[i]) * k;
+            self.vy[i] += (sy[c] / count[c] - self.y[i]) * k;
+        }
+    }
+
+    fn apply_anchor(&mut self) {
+        if self.anchor <= 0.0 || self.anchor_x.is_empty() {
+            return;
+        }
+        let k = self.anchor * self.alpha;
+        for i in 0..self.n() {
+            self.vx[i] += (self.anchor_x[i] - self.x[i]) * k;
+            self.vy[i] += (self.anchor_y[i] - self.y[i]) * k;
+        }
+    }
+
+    /// Pushes apart the nodes closer than `2 × radius`, using a grid of cells of that size. The
+    /// correction moves the positions directly (position-based), so it adds no kinetic energy.
+    fn apply_collide(&mut self) {
+        let radius = self.collide;
+        if radius <= 0.0 || self.n() < 2 {
+            return;
+        }
+        let cell = 2.0 * radius;
+        let n = self.n();
+        let px: Vec<f32> = (0..n).map(|i| self.x[i] + self.vx[i]).collect();
+        let py: Vec<f32> = (0..n).map(|i| self.y[i] + self.vy[i]).collect();
+        let key = |x: f32, y: f32| -> (i64, i64) {
+            ((x / cell).floor() as i64, (y / cell).floor() as i64)
+        };
+        let mut order: Vec<(i64, i64, u32)> = (0..n)
+            .map(|i| {
+                let (cx, cy) = key(px[i], py[i]);
+                (cx, cy, i as u32)
+            })
+            .collect();
+        order.sort_unstable();
+        let min2 = cell * cell;
+        let strength = COLLIDE_STRENGTH * 0.5;
+        for i in 0..n {
+            let (cx, cy) = key(px[i], py[i]);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    let target = (cx + dx, cy + dy);
+                    let start = order.partition_point(|&(a, b, _)| (a, b) < target);
+                    for &(a, b, j) in &order[start..] {
+                        if (a, b) != target {
+                            break;
+                        }
+                        let j = j as usize;
+                        if j <= i {
+                            continue;
+                        }
+                        let mut ddx = self.x[i] + self.vx[i] - self.x[j] - self.vx[j];
+                        let mut ddy = self.y[i] + self.vy[i] - self.y[j] - self.vy[j];
+                        let mut len2 = ddx * ddx + ddy * ddy;
+                        if len2 >= min2 {
+                            continue;
+                        }
+                        if ddx == 0.0 {
+                            ddx = self.jiggle();
+                            len2 += ddx * ddx;
+                        }
+                        if ddy == 0.0 {
+                            ddy = self.jiggle();
+                            len2 += ddy * ddy;
+                        }
+                        let len = len2.sqrt();
+                        let f = (cell - len) / len * strength;
+                        // Positions, not velocities: the correction adds no kinetic energy.
+                        if self.fixed[i].is_none() {
+                            self.x[i] += ddx * f;
+                            self.y[i] += ddy * f;
+                        }
+                        if self.fixed[j].is_none() {
+                            self.x[j] -= ddx * f;
+                            self.y[j] -= ddy * f;
+                        }
+                    }
+                }
             }
         }
     }
@@ -346,7 +588,7 @@ impl Simulation {
                 dy = self.jiggle();
             }
             let len = (dx * dx + dy * dy).sqrt();
-            let f = (len - self.params.link_distance) / len * self.alpha * strength;
+            let f = (len - self.params.link_distance) / len * self.free_alpha() * strength;
             let (fx, fy) = (dx * f, dy * f);
             self.vx[b] -= fx * bias;
             self.vy[b] -= fy * bias;
@@ -368,7 +610,7 @@ impl Simulation {
         if l < dmin2 {
             l = (dmin2 * l).sqrt();
         }
-        let w = strength * self.alpha / l;
+        let w = strength * self.free_alpha() / l;
         self.vx[i] += dx * w;
         self.vy[i] += dy * w;
     }
