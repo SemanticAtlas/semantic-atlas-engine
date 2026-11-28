@@ -15,7 +15,7 @@ export declare const KernelPath: {
 export type KernelPath = (typeof KernelPath)[keyof typeof KernelPath];
 export interface EmbedOptions {
     /** Pooling; by default the one recorded in the GGUF file, else mean (BERT) or CLS (ModernBERT). */
-    pooling?: 'cls' | 'mean';
+    pooling?: 'cls' | 'mean' | 'last';
     /** Linear layers: 'q8' (Q8_0 x int8 kernel, default) or 'f32' (dequantized at load). */
     linear?: 'q8' | 'f32';
     /** Attention products in 8 bits for sequences of 64 tokens or more, without sliding window (default true). */
@@ -27,12 +27,12 @@ export interface EmbedOptions {
 }
 /** Description of a loaded model. */
 export interface ModelInfo {
-    modelType: 'bert' | 'modernbert';
+    modelType: 'bert' | 'modernbert' | 'qwen3';
     dims: number;
     maxTokens: number;
     layers: number;
     vocabSize: number;
-    pooling: 'cls' | 'mean';
+    pooling: 'cls' | 'mean' | 'last';
     linear: 'q8' | 'f32';
     q8Attention: boolean;
     format: 'gguf' | 'safetensors';
