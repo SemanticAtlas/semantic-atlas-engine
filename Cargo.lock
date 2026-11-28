@@ -1275,6 +1275,7 @@ name = "semantic-atlas-engine"
 version = "0.2.0"
 dependencies = [
  "proptest",
+ "serde_json",
 ]
 
 [[package]]
