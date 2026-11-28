@@ -5,6 +5,7 @@ pub mod graph;
 pub mod leiden;
 pub mod partition;
 pub mod physics;
+pub mod physics3d;
 pub mod projection;
 pub mod quality;
 pub mod rng;

@@ -9,7 +9,8 @@
 pub mod metrics;
 
 use semantic_atlas_engine::graph::Csr;
-use semantic_atlas_engine::physics::{ForceParams, Simulation};
+use semantic_atlas_engine::physics::{ForceParams, Simulation, SizeMismatch};
+use semantic_atlas_engine::physics3d::Simulation3;
 use semantic_atlas_engine::rng::Rng;
 use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
@@ -23,7 +24,7 @@ const ALIGN: usize = 8;
 
 thread_local! {
     static CSRS: RefCell<Vec<Option<Csr>>> = const { RefCell::new(Vec::new()) };
-    static SIMS: RefCell<Vec<Option<Simulation>>> = const { RefCell::new(Vec::new()) };
+    static SIMS: RefCell<Vec<Option<AnySim>>> = const { RefCell::new(Vec::new()) };
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -196,7 +197,108 @@ unsafe fn slice_or_empty<'a, T>(ptr: *const T, n: usize) -> &'a [T] {
     }
 }
 
-fn store_sim(sim: Simulation) -> u32 {
+/// A 2D or 3D simulation behind one handle.
+#[allow(clippy::many_single_char_names)] // x, y, z: coordinates
+enum AnySim {
+    Two(Simulation),
+    Three(Simulation3),
+}
+
+/// Calls the same method on either simulation.
+macro_rules! both {
+    ($s:expr, $sim:ident => $e:expr) => {
+        match $s {
+            AnySim::Two($sim) => $e,
+            AnySim::Three($sim) => $e,
+        }
+    };
+}
+
+#[allow(clippy::many_single_char_names)] // i, x, y, z: node and coordinates
+impl AnySim {
+    fn n(&self) -> usize {
+        both!(self, s => s.n())
+    }
+    fn step(&mut self, ticks: u32) -> f32 {
+        both!(self, s => s.step(ticks))
+    }
+    fn alpha(&self) -> f32 {
+        both!(self, s => s.alpha())
+    }
+    fn kinetic_energy(&self) -> f64 {
+        both!(self, s => s.kinetic_energy())
+    }
+    fn x(&self) -> &[f32] {
+        both!(self, s => s.x())
+    }
+    fn y(&self) -> &[f32] {
+        both!(self, s => s.y())
+    }
+    fn z(&self) -> Option<&[f32]> {
+        match self {
+            Self::Two(_) => None,
+            Self::Three(s) => Some(s.z()),
+        }
+    }
+    fn set_params(&mut self, params: ForceParams) {
+        both!(self, s => s.set_params(params));
+    }
+    fn reheat(&mut self, alpha: f32) {
+        both!(self, s => s.reheat(alpha));
+    }
+    fn unpin(&mut self, i: usize) {
+        both!(self, s => s.unpin(i));
+    }
+    fn set_groups(&mut self, groups: &[u32]) -> Result<(), SizeMismatch> {
+        both!(self, s => s.set_groups(groups))
+    }
+    fn set_cohesion(&mut self, v: f32) {
+        both!(self, s => s.set_cohesion(v));
+    }
+    fn set_anchor(&mut self, v: f32) {
+        both!(self, s => s.set_anchor(v));
+    }
+    fn set_collide(&mut self, v: f32) {
+        both!(self, s => s.set_collide(v));
+    }
+    /// In 3D, `z = None` keeps the current third coordinates.
+    fn set_positions(
+        &mut self,
+        x: &[f32],
+        y: &[f32],
+        z: Option<&[f32]>,
+    ) -> Result<(), SizeMismatch> {
+        match self {
+            Self::Two(s) => s.set_positions(x, y),
+            Self::Three(s) => {
+                let keep = s.z().to_vec();
+                s.set_positions(x, y, z.unwrap_or(&keep))
+            }
+        }
+    }
+    /// In 3D, `z = None` puts the targets in the plane `z = 0`.
+    fn set_anchors(&mut self, x: &[f32], y: &[f32], z: Option<&[f32]>) -> Result<(), SizeMismatch> {
+        match self {
+            Self::Two(s) => s.set_anchors(x, y),
+            Self::Three(s) => {
+                let flat = vec![0.0; s.n()];
+                s.set_anchors(x, y, z.unwrap_or(&flat))
+            }
+        }
+    }
+    /// In 3D, `z = None` keeps the node's current third coordinate.
+    fn pin(&mut self, i: usize, x: f32, y: f32, z: Option<f32>) {
+        match self {
+            Self::Two(s) => s.pin(i, x, y),
+            Self::Three(s) => {
+                let z = z.unwrap_or(s.z()[i]);
+                s.pin(i, x, y, z);
+            }
+        }
+    }
+}
+
+fn store_sim(sim: AnySim) -> u32 {
     SIMS.with(|c| {
         let mut c = c.borrow_mut();
         if let Some(i) = c.iter().position(Option::is_none) {
@@ -209,7 +311,7 @@ fn store_sim(sim: Simulation) -> u32 {
     })
 }
 
-fn with_sim<R>(handle: u32, f: impl FnOnce(&mut Simulation) -> R) -> Option<R> {
+fn with_sim<R>(handle: u32, f: impl FnOnce(&mut AnySim) -> R) -> Option<R> {
     SIMS.with(|c| {
         c.borrow_mut()
             .get_mut((handle as usize).wrapping_sub(1))
@@ -266,7 +368,7 @@ pub unsafe extern "C" fn sa_sim_new(csr: u32, params: *const f32, seed: u32) -> 
     if params.values().iter().any(|v| !v.is_finite()) {
         return fail(&"simulation parameters must be finite");
     }
-    with_csr(csr, |m| Simulation::new(m, params, seed))
+    with_csr(csr, |m| AnySim::Two(Simulation::new(m, params, seed)))
         .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
 }
 
@@ -277,8 +379,10 @@ pub unsafe extern "C" fn sa_sim_new_weighted(csr: u32, params: *const f32, seed:
     if params.values().iter().any(|v| !v.is_finite()) {
         return fail(&"simulation parameters must be finite");
     }
-    with_csr(csr, |m| Simulation::with_weights(m, params, seed))
-        .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
+    with_csr(csr, |m| {
+        AnySim::Two(Simulation::with_weights(m, params, seed))
+    })
+    .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
 }
 
 /// Moves every node to `x[i], y[i]` (`n` values each); returns 1, or 0 on failure.
@@ -290,7 +394,7 @@ pub unsafe extern "C" fn sa_sim_set_positions(
     n: u32,
 ) -> u32 {
     let (x, y) = unsafe { (slice_or_empty(x, n as usize), slice_or_empty(y, n as usize)) };
-    match with_sim(handle, |s| s.set_positions(x, y)) {
+    match with_sim(handle, |s| s.set_positions(x, y, None)) {
         Some(Ok(())) => 1,
         Some(Err(e)) => fail(&e),
         None => fail(&"unknown simulation handle"),
@@ -317,7 +421,7 @@ pub unsafe extern "C" fn sa_sim_set_anchors(
     n: u32,
 ) -> u32 {
     let (x, y) = unsafe { (slice_or_empty(x, n as usize), slice_or_empty(y, n as usize)) };
-    match with_sim(handle, |s| s.set_anchors(x, y)) {
+    match with_sim(handle, |s| s.set_anchors(x, y, None)) {
         Some(Ok(())) => 1,
         Some(Err(e)) => fail(&e),
         None => fail(&"unknown simulation handle"),
@@ -390,7 +494,7 @@ pub extern "C" fn sa_sim_pin(handle: u32, i: u32, x: f32, y: f32) -> u32 {
     }
     match with_sim(handle, |s| {
         (i as usize) < s.n() && {
-            s.pin(i as usize, x, y);
+            s.pin(i as usize, x, y, None);
             true
         }
     }) {
@@ -419,6 +523,136 @@ pub extern "C" fn sa_sim_unpin(handle: u32, i: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn sa_sim_reheat(handle: u32, alpha: f32) {
     with_sim(handle, |s| s.reheat(alpha));
+}
+
+/// Writes the default 3D parameter block (`theta = 0.6`) into `out` (`PARAM_COUNT` values).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_default_params3(out: *mut f32) {
+    let d = ForceParams::default_3d();
+    let values = [
+        d.link_distance,
+        d.link_strength,
+        d.charge,
+        d.theta,
+        d.center,
+        d.velocity_decay,
+        d.alpha_min,
+        d.cooling_ticks as f32,
+        d.distance_min,
+    ];
+    unsafe { std::slice::from_raw_parts_mut(out, PARAM_COUNT) }.copy_from_slice(&values);
+}
+
+/// Starts a 3D force simulation on the links of `csr` (0 for `params`: the 3D defaults).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_new3(csr: u32, params: *const f32, seed: u32) -> u32 {
+    let params = if params.is_null() {
+        ForceParams::default_3d()
+    } else {
+        unsafe { read_params(params) }
+    };
+    if params.values().iter().any(|v| !v.is_finite()) {
+        return fail(&"simulation parameters must be finite");
+    }
+    with_csr(csr, |m| AnySim::Three(Simulation3::new(m, params, seed)))
+        .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
+}
+
+/// Like `sa_sim_new3`, with each link's stiffness multiplied by its weight.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_new3_weighted(csr: u32, params: *const f32, seed: u32) -> u32 {
+    let params = if params.is_null() {
+        ForceParams::default_3d()
+    } else {
+        unsafe { read_params(params) }
+    };
+    if params.values().iter().any(|v| !v.is_finite()) {
+        return fail(&"simulation parameters must be finite");
+    }
+    with_csr(csr, |m| {
+        AnySim::Three(Simulation3::with_weights(m, params, seed))
+    })
+    .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
+}
+
+/// Number of dimensions of a simulation (2 or 3), or 0 for an unknown handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_dims(handle: u32) -> u32 {
+    with_sim(handle, |s| if s.z().is_some() { 3 } else { 2 }).unwrap_or(0)
+}
+
+/// Pointer to the `n` third coordinates of a 3D simulation (null in 2D).
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_z(handle: u32) -> *const f32 {
+    with_sim(handle, |s| s.z().map_or(std::ptr::null(), <[f32]>::as_ptr))
+        .unwrap_or(std::ptr::null())
+}
+
+/// Fixes node `i` at `(x, y, z)` (z ignored in 2D); returns 1, or 0 on failure.
+#[allow(clippy::many_single_char_names)] // h, i, n, x, y, z: handle, node, count, coordinates
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_pin3(handle: u32, i: u32, x: f32, y: f32, z: f32) -> u32 {
+    if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+        return fail(&"pin position must be finite");
+    }
+    match with_sim(handle, |s| {
+        (i as usize) < s.n() && {
+            s.pin(i as usize, x, y, Some(z));
+            true
+        }
+    }) {
+        Some(true) => 1,
+        Some(false) => fail(&"node index out of range"),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Moves every node to `(x, y, z)` (`n` values each; z ignored in 2D); returns 1, or 0.
+#[allow(clippy::many_single_char_names)] // h, i, n, x, y, z: handle, node, count, coordinates
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_set_positions3(
+    handle: u32,
+    x: *const f32,
+    y: *const f32,
+    z: *const f32,
+    n: u32,
+) -> u32 {
+    let (x, y, z) = unsafe {
+        (
+            slice_or_empty(x, n as usize),
+            slice_or_empty(y, n as usize),
+            slice_or_empty(z, n as usize),
+        )
+    };
+    match with_sim(handle, |s| s.set_positions(x, y, Some(z))) {
+        Some(Ok(())) => 1,
+        Some(Err(e)) => fail(&e),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Sets the target of each node in 3D (`n` values each; z ignored in 2D); returns 1, or 0.
+#[allow(clippy::many_single_char_names)] // h, i, n, x, y, z: handle, node, count, coordinates
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_set_anchors3(
+    handle: u32,
+    x: *const f32,
+    y: *const f32,
+    z: *const f32,
+    n: u32,
+) -> u32 {
+    let (x, y, z) = unsafe {
+        (
+            slice_or_empty(x, n as usize),
+            slice_or_empty(y, n as usize),
+            slice_or_empty(z, n as usize),
+        )
+    };
+    match with_sim(handle, |s| s.set_anchors(x, y, Some(z))) {
+        Some(Ok(())) => 1,
+        Some(Err(e)) => fail(&e),
+        None => fail(&"unknown simulation handle"),
+    }
 }
 
 /// Releases a simulation.

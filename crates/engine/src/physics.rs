@@ -60,6 +60,20 @@ impl ForceParams {
     }
 }
 
+impl ForceParams {
+    /// Defaults for the 3D simulation: as [`ForceParams::default`] with `theta = 0.6`. An
+    /// octree cell holds more points than a quadtree cell, so at 0.9 its approximation jumps
+    /// as cells open and close, and the energy no longer decreases steadily once cool; at 0.6
+    /// it does (specification, section 8.4).
+    #[must_use]
+    pub fn default_3d() -> Self {
+        Self {
+            theta: 0.6,
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for ForceParams {
     fn default() -> Self {
         Self {
@@ -140,11 +154,11 @@ impl core::fmt::Display for SizeMismatch {
 }
 
 /// Strength of the cohesion force at cohesion 1 (share of the gap to the group's centre per tick, times alpha).
-const COHESION_K: f32 = 0.1;
+pub(crate) const COHESION_K: f32 = 0.1;
 /// Share of the other forces removed at anchoring 1.
-const ANCHOR_FADE: f32 = 0.95;
+pub(crate) const ANCHOR_FADE: f32 = 0.95;
 /// Strength of the collision correction (as in d3's `forceCollide`).
-const COLLIDE_STRENGTH: f32 = 0.7;
+pub(crate) const COLLIDE_STRENGTH: f32 = 0.7;
 
 impl Simulation {
     /// Starts a simulation on the undirected graph `graph` (each entry `i -> j` with `i != j`

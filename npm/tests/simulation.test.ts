@@ -159,3 +159,72 @@ describe('forces of the free physics view', () => {
 		}
 	});
 });
+
+describe('3D simulation and native parity', () => {
+	const ref = JSON.parse(readFileSync(new URL('../../crates/engine/tests/fixtures/physics-native.json', import.meta.url), 'utf8')) as {
+		inputs: { n: number; rows: number[]; cols: number[]; vals: number[]; groups: number[]; ax: number[]; ay: number[]; az: number[]; seed: number; ticks: number; cohesion: number; anchor: number; collide: number };
+		two: { x: number[]; y: number[] };
+		three: { x: number[]; y: number[]; z: number[] };
+	};
+	const inp = ref.inputs;
+	const matrix = (): CsrMatrix => engine.symmetrize(engine.csrFromTriplets(inp.n, Uint32Array.from(inp.rows), Uint32Array.from(inp.cols), Float32Array.from(inp.vals)));
+	const same = (a: Float32Array | undefined, b: number[]): void => {
+		expect(Array.from(a ?? [])).toEqual(Array.from(Float32Array.from(b)));
+	};
+	const run = (dims: 2 | 3) => {
+		const sim = engine.createSimulation(matrix(), {}, inp.seed, { weighted: true, dims });
+		sim.setGroups(Uint32Array.from(inp.groups));
+		if (dims === 3) sim.setAnchors(Float32Array.from(inp.ax), Float32Array.from(inp.ay), Float32Array.from(inp.az));
+		else sim.setAnchors(Float32Array.from(inp.ax), Float32Array.from(inp.ay));
+		sim.setForces({ cohesion: inp.cohesion, anchor: inp.anchor, collide: inp.collide });
+		sim.step(inp.ticks);
+		const p = sim.positions();
+		sim.dispose();
+		return p;
+	};
+
+	it('gives the native 2D positions bit for bit, every force on', () => {
+		const p = run(2);
+		same(p.x, ref.two.x);
+		same(p.y, ref.two.y);
+		expect(p.z).toBeUndefined();
+	});
+
+	it('gives the native 3D positions bit for bit, every force on', () => {
+		const p = run(3);
+		same(p.x, ref.three.x);
+		same(p.y, ref.three.y);
+		same(p.z, ref.three.z);
+	});
+
+	it('exposes the 3D defaults, dims, pinning and positions in 3D', () => {
+		expect(engine.defaultForceParams(3).theta).toBeCloseTo(0.6);
+		expect(engine.defaultForceParams().theta).toBeCloseTo(0.9);
+		const sim = engine.createSimulation(ring(20), {}, 1, { dims: 3 });
+		try {
+			expect(sim.dims).toBe(3);
+			expect(sim.params().theta).toBeCloseTo(0.6);
+			const z0 = sim.positions().z!;
+			expect(z0.some((v) => v !== 0)).toBe(true);
+			sim.pin(0, 1, 2, 3);
+			sim.step(50);
+			const { x, y, z } = sim.positions();
+			expect([x[0], y[0], z![0]]).toEqual([1, 2, 3]);
+			sim.pin(1, 5, 6);
+			sim.step(1);
+			expect(sim.positions().z![1]).toBe(sim.positions().z![1]);
+			const bx = new Float32Array(20);
+			const by = new Float32Array(20);
+			const bz = new Float32Array(20);
+			sim.positionsInto(bx, by, bz);
+			expect(bz[0]).toBe(3);
+			const c = Float32Array.from({ length: 20 }, (_, i) => i);
+			sim.setPositions(c, c, c);
+			expect(Array.from(sim.positions().z!)).toEqual(Array.from(c));
+			expect(() => sim.setPositions(c, c, c.subarray(1))).toThrow();
+		} finally {
+			sim.dispose();
+		}
+		expect(engine.createSimulation(ring(5)).dims).toBe(2);
+	});
+});

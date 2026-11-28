@@ -80,6 +80,11 @@ bench-metrics: wasm
     taskset -c 0 target/release/examples/bench_metrics
     node scripts/bench-metrics.mjs --cpu 0
 
+# Milliseconds per tick of the force simulation, 2,000 and 5,000 nodes, 2D and 3D, in Node (pinned to CPU 0)
+bench-physics: wasm
+    cd npm && npm run build
+    node scripts/bench-physics.mjs --cpu 0
+
 # Quality, speed and stability of the projections on the spike S3 vectors (not versioned), natively then in Node (pinned to CPU 0)
 bench-projections: wasm
     cd npm && npm run build

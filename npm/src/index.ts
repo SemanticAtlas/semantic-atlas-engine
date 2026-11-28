@@ -61,6 +61,14 @@ interface Exports {
 	sa_sim_set_groups(handle: number, groups: number, n: number): number;
 	sa_sim_set_anchors(handle: number, x: number, y: number, n: number): number;
 	sa_sim_set_extra(handle: number, cohesion: number, anchor: number, collide: number): number;
+	sa_sim_default_params3(out: number): void;
+	sa_sim_new3(csr: number, params: number, seed: number): number;
+	sa_sim_new3_weighted(csr: number, params: number, seed: number): number;
+	sa_sim_dims(handle: number): number;
+	sa_sim_z(handle: number): number;
+	sa_sim_pin3(handle: number, i: number, x: number, y: number, z: number): number;
+	sa_sim_set_positions3(handle: number, x: number, y: number, z: number, n: number): number;
+	sa_sim_set_anchors3(handle: number, x: number, y: number, z: number, n: number): number;
 }
 
 /** Parameters of the force simulation (see the engine's `physics` module). */
@@ -100,26 +108,29 @@ const PARAM_KEYS: readonly (keyof ForceParams)[] = [
 /** A running force simulation, owned by the engine until `dispose()`. */
 export interface Simulation {
 	readonly n: number;
+	/** 2 or 3. */
+	readonly dims: 2 | 3;
 	/** Runs up to `ticks` ticks (fewer once stable); returns the temperature. */
 	step(ticks: number): number;
 	alpha(): number;
 	isStable(): boolean;
 	kineticEnergy(): number;
-	/** Copy of the positions. */
-	positions(): { x: Float32Array; y: Float32Array };
-	/** Copies the positions into `x` and `y` (length n), without allocating. */
-	positionsInto(x: Float32Array, y: Float32Array): void;
-	pin(i: number, x: number, y: number): void;
+	/** Copy of the positions (`z` in 3D only). */
+	positions(): { x: Float32Array; y: Float32Array; z?: Float32Array };
+	/** Copies the positions into `x`, `y` and, in 3D, `z` (length n), without allocating. */
+	positionsInto(x: Float32Array, y: Float32Array, z?: Float32Array): void;
+	/** Fixes node `i`; in 3D, without `z` the node keeps its third coordinate. */
+	pin(i: number, x: number, y: number, z?: number): void;
 	unpin(i: number): void;
 	reheat(alpha: number): void;
 	setParams(params: Partial<ForceParams>): void;
 	params(): ForceParams;
-	/** Moves every node (length n each), for example to a projection. */
-	setPositions(x: Float32Array, y: Float32Array): void;
+	/** Moves every node (length n each), for example to a projection; in 3D without `z` the third coordinates are kept. */
+	setPositions(x: Float32Array, y: Float32Array, z?: Float32Array): void;
 	/** Group of each node, for the cohesion force. */
 	setGroups(groups: Uint32Array): void;
-	/** Target of each node, for the anchoring force. */
-	setAnchors(x: Float32Array, y: Float32Array): void;
+	/** Target of each node, for the anchoring force; in 3D without `z` the targets are in the plane z = 0. */
+	setAnchors(x: Float32Array, y: Float32Array, z?: Float32Array): void;
 	/** Cohesion 0 to 1 (pull to the group's centre), anchoring 0 to 1 (spring to the target, other forces fading), collision radius. */
 	setForces(forces: Partial<ExtraForces>): void;
 	forces(): ExtraForces;
@@ -135,6 +146,8 @@ export interface ExtraForces {
 export interface SimulationOptions {
 	/** Multiply each link's stiffness by its weight (for example a similarity). */
 	weighted?: boolean;
+	/** 2 (default) or 3 dimensions. In 3D the default parameters use `theta = 0.6`. */
+	dims?: 2 | 3;
 }
 
 export interface Engine extends Metrics, CommunityApi, ProjectionApi {
@@ -148,7 +161,8 @@ export interface Engine extends Metrics, CommunityApi, ProjectionApi {
 	rngSequence(seed: number, length: number): Uint32Array;
 	/** Current size of the module's linear memory, in bytes. */
 	memoryBytes(): number;
-	defaultForceParams(): ForceParams;
+	/** Default parameters; in 3D (`dims = 3`), `theta = 0.6`. */
+	defaultForceParams(dims?: 2 | 3): ForceParams;
 	/** Starts a force simulation on the links of `m` (use a symmetric matrix). */
 	createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number, options?: SimulationOptions): Simulation;
 }
@@ -229,12 +243,13 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 		return withInputs([values], ([ptr]) => f(ptr!));
 	};
 
-	const defaultForceParams = (): ForceParams => {
+	const defaultForceParams = (dims: 2 | 3 = 2): ForceParams => {
 		const bytes = PARAM_KEYS.length * 4;
 		const ptr = x.sa_alloc(bytes);
 		if (ptr === 0) throw new Error('Engine out of memory');
 		try {
-			x.sa_sim_default_params(ptr);
+			if (dims === 3) x.sa_sim_default_params3(ptr);
+			else x.sa_sim_default_params(ptr);
 			const v = new Float32Array(x.memory.buffer, ptr, PARAM_KEYS.length);
 			// f32 values printed back with 7 significant digits (0.9 rather than 0.8999999761581421).
 			return Object.fromEntries(PARAM_KEYS.map((k, i) => [k, Number(v[i]!.toPrecision(7))])) as unknown as ForceParams;
@@ -244,14 +259,19 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 	};
 
 	const createSimulation = (m: CsrMatrix, overrides: Partial<ForceParams> = {}, seed = 0, options: SimulationOptions = {}): Simulation => {
-		let current: ForceParams = { ...defaultForceParams(), ...overrides };
+		const dims: 2 | 3 = options.dims === 3 ? 3 : 2;
+		let current: ForceParams = { ...defaultForceParams(dims), ...overrides };
 		const rows = new Uint32Array(m.targets.length);
 		for (let i = 0; i < m.n; i++) rows.fill(i, m.offsets[i]!, m.offsets[i + 1]!);
 		const csr = withInputs([rows, m.targets, m.weights], ([r, c, v]) => x.sa_csr_from_triplets(m.n, r!, c!, v!, rows.length));
 		if (csr === 0) throw new Error(lastError());
 		let handle: number;
 		try {
-			handle = withParams(current, (p) => (options.weighted ? x.sa_sim_new_weighted(csr, p, seed >>> 0) : x.sa_sim_new(csr, p, seed >>> 0)));
+			handle = withParams(current, (p) => {
+				const s = seed >>> 0;
+				if (dims === 3) return options.weighted ? x.sa_sim_new3_weighted(csr, p, s) : x.sa_sim_new3(csr, p, s);
+				return options.weighted ? x.sa_sim_new_weighted(csr, p, s) : x.sa_sim_new(csr, p, s);
+			});
 		} finally {
 			x.sa_csr_drop(csr);
 		}
@@ -270,8 +290,13 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 			if (px.length !== n || py.length !== n) throw new Error('one value per node is expected');
 			check(withInputs([px, py], ([a, b]) => f(live(), a!, b!)));
 		};
+		const triple = (px: Float32Array, py: Float32Array, pz: Float32Array, f: (h: number, a: number, b: number, c: number) => number): void => {
+			if (px.length !== n || py.length !== n || pz.length !== n) throw new Error('one value per node is expected');
+			check(withInputs([px, py, pz], ([a, b, c]) => f(live(), a!, b!, c!)));
+		};
 		return {
 			n,
+			dims,
 			step: (ticks) => x.sa_sim_step(live(), Math.max(0, Math.floor(ticks))),
 			alpha: () => x.sa_sim_alpha(live()),
 			isStable() {
@@ -280,17 +305,22 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 			kineticEnergy: () => x.sa_sim_energy(live()),
 			positions() {
 				const h = live();
-				return {
+				const out: { x: Float32Array; y: Float32Array; z?: Float32Array } = {
 					x: new Float32Array(x.memory.buffer, x.sa_sim_x(h), n).slice(),
 					y: new Float32Array(x.memory.buffer, x.sa_sim_y(h), n).slice(),
 				};
+				if (dims === 3) out.z = new Float32Array(x.memory.buffer, x.sa_sim_z(h), n).slice();
+				return out;
 			},
-			positionsInto(outX, outY) {
+			positionsInto(outX, outY, outZ) {
 				const h = live();
 				outX.set(new Float32Array(x.memory.buffer, x.sa_sim_x(h), n));
 				outY.set(new Float32Array(x.memory.buffer, x.sa_sim_y(h), n));
+				if (dims === 3 && outZ) outZ.set(new Float32Array(x.memory.buffer, x.sa_sim_z(h), n));
 			},
-			pin: (i, px, py) => check(x.sa_sim_pin(live(), i, px, py)),
+			pin(i, px, py, pz) {
+				check(pz === undefined ? x.sa_sim_pin(live(), i, px, py) : x.sa_sim_pin3(live(), i, px, py, pz));
+			},
 			unpin: (i) => check(x.sa_sim_unpin(live(), i)),
 			reheat: (alpha) => x.sa_sim_reheat(live(), alpha),
 			setParams(params) {
@@ -299,11 +329,13 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 				current = next;
 			},
 			params: () => ({ ...current }),
-			setPositions(px, py) {
-				pair(px, py, (h, a, b) => x.sa_sim_set_positions(h, a, b, n));
+			setPositions(px, py, pz) {
+				if (pz) triple(px, py, pz, (h, a, b, c) => x.sa_sim_set_positions3(h, a, b, c, n));
+				else pair(px, py, (h, a, b) => x.sa_sim_set_positions(h, a, b, n));
 			},
-			setAnchors(px, py) {
-				pair(px, py, (h, a, b) => x.sa_sim_set_anchors(h, a, b, n));
+			setAnchors(px, py, pz) {
+				if (pz) triple(px, py, pz, (h, a, b, c) => x.sa_sim_set_anchors3(h, a, b, c, n));
+				else pair(px, py, (h, a, b) => x.sa_sim_set_anchors(h, a, b, n));
 			},
 			setGroups(groups) {
 				if (groups.length !== n) throw new Error('one value per node is expected');

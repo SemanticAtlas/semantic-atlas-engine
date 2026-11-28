@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-28
+
+### Added
+
+- 3D force simulation (`physics3d::Simulation3`): links, repulsion by Barnes-Hut on an octree, centre, velocity decay, temperature, weighted links, cohesion, anchoring and position-based collision, starting on a spiral of a ball. `ForceParams::default_3d()` uses `theta = 0.6`, with which the kinetic energy decreases steadily once cool (at 0.9, 94 % of the ticks with cohesion and anchoring).
+- C ABI (version unchanged): `sa_sim_default_params3`, `sa_sim_new3`, `sa_sim_new3_weighted`, `sa_sim_dims`, `sa_sim_z`, `sa_sim_pin3`, `sa_sim_set_positions3`, `sa_sim_set_anchors3`. TypeScript: `createSimulation(m, params, seed, { dims: 3 })`, `Simulation.dims`, `positions()` with `z`, `positionsInto(x, y, z)`, `pin(i, x, y, z)`, `setPositions(x, y, z)`, `setAnchors(x, y, z)`, `defaultForceParams(3)`.
+- `tests/fixtures/physics-native.json`: 2D and 3D runs with every force, compared bit for bit with `engine.wasm`; the 2D results are those of 0.5.0.
+- `just bench-physics` (`scripts/bench-physics.mjs`): milliseconds per tick for 2,000 and 5,000 nodes, 2D and 3D.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
@@ -90,7 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0

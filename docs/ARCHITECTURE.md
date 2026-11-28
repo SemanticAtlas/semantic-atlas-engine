@@ -2,8 +2,8 @@
 
 | Crate or folder | Role |
 |---|---|
-| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), and the measures ([METRICS.md](METRICS.md)): `knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette` |
-| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), `leiden`, `consensus`, `quality`, `partition` (community detection and measures, [METRICS.md](METRICS.md)), `detmath` (platform-independent `exp` and `ln`) |
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), `physics3d` (3D force simulation), and the measures ([METRICS.md](METRICS.md)): `knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette` |
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation), `physics3d` (3D force simulation), `leiden`, `consensus`, `quality`, `partition` (community detection and measures, [METRICS.md](METRICS.md)), `detmath` (platform-independent `exp` and `ln`) |
 | `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
 | `crates/embed` | Embedding inference: BERT and ModernBERT encoders, GGUF and safetensors loading, the Q8_0 x Q8 kernel ([EMBEDDINGS.md](EMBEDDINGS.md)) |
 | `crates/embed-wasm` | `embed.wasm`, a separate module with its own C ABI, loaded only by an embedding worker |
@@ -31,6 +31,23 @@ Nodes start on a phyllotaxis spiral, which is deterministic, unless positions ar
 
 Tests cover: determinism (with every force), the specification's thresholds (section 8.4: energy decreasing on at least 95 % of the ticks once `alpha < 0.3` and stable within 300 ticks with every force on; cohesion 0 to 1 lowering the intra / inter group distance ratio by more than 30 %; anchoring 1 within 2 % of the map's diameter), collision, weighted links, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
 
+### 3D (`physics3d`, engine 0.6.0)
+
+`Simulation3` is the same model in three dimensions, as d3-force-3d: links, repulsion by Barnes-Hut on an **octree**, centre, velocity decay, temperature, and the forces of the free physics view (weighted links, cohesion, anchoring with the other forces fading, position-based collision on a grid of 27 neighbouring cells). Nodes start on a spiral of a ball (radius ∝ cube root of the rank, two golden angles), which is deterministic, unless positions are given. It is a separate type, so that the 2D results stay bit for bit those of 0.5.0 (checked against the published `engine.wasm`).
+
+**Barnes-Hut accuracy in 3D.** An octree cell holds more points than a quadtree cell, so at d3's `theta = 0.9` the approximation jumps as cells open and close: with cohesion and anchoring on, the kinetic energy decreased on only 94 % of the cool ticks (233 of 247), below the specification's 95 %. With the exact forces (`theta = 0`) it decreased on all of them, so the jumps were the cause. `ForceParams::default_3d()` (and `defaultForceParams(3)`, the default of `createSimulation(..., { dims: 3 })`) therefore uses `theta = 0.6`: at least 99 % of the cool ticks, even with anchors scattered against the groups.
+
+**Speed** (`just bench-physics`: random graph of about 10 links per node in 20 groups, WebAssembly in Node 24, pinned to one core; "all" adds weighted links, cohesion, anchoring and collision). Two runs on a **heavily loaded shared machine** (load average 11 to 14), so the range is wide; on a quiet machine the 2D plain case measured 2.7 ms per tick for 2,000 nodes, about half of the figures below.
+
+| Nodes | 2D plain | 2D all | 3D plain | 3D all |
+|--:|--:|--:|--:|--:|
+| 2,000 | 5.0 to 5.2 ms | 8.0 to 9.2 ms | 16.5 to 25.7 ms | 23.5 to 35.4 ms |
+| 5,000 | 21 to 26 ms | 17 to 23 ms | 77 to 92 ms | 79 to 111 ms |
+
+3D costs 3 to 4 times 2D (octree cells of 8 children, finer `theta`). A simulation cools in 300 ticks; a worker can step several ticks per rendered frame in 2D, fewer in 3D.
+
+Tests (`tests/physics3d.rs`): the specification's thresholds in 3D (energy decreasing on at least 95 % of the cool ticks and stable within 300 ticks with every force on, cohesion 0 to 1 lowering the intra / inter group distance ratio by more than 30 %, anchoring 1 within 2 % of the anchors' diameter), determinism, octree with `theta = 0` against the exact forces, Barnes-Hut against the exact layout, link distance, pinning, collision, wrong input lengths, empty and single-node graphs, and no NaN with coincident nodes (property test). `tests/physics_reference.rs` records a 2D and a 3D run with every force in `tests/fixtures/physics-native.json`, which the loader tests compare bit for bit with `engine.wasm`.
+
 ## Measures (`knn`, `similarity`, `hubness`, `centrality`, `structure`, `connected`, `roles`, `silhouette`)
 
 Definitions, complexity, limits and references are in [METRICS.md](METRICS.md). Design points:
@@ -42,8 +59,8 @@ Definitions, complexity, limits and references are in [METRICS.md](METRICS.md). 
 - Connected components live in their own module (`connected`) so that they can be merged with another components routine.
 - The C ABI of the measures is in `crates/engine-wasm/src/metrics.rs` and the TypeScript wrappers in `npm/src/metrics.ts`.
 
-Planned modules: HNSW nearest neighbours, Leiden with consensus, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
-Planned modules: nearest neighbours (exact and HNSW), centralities, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+Planned modules: HNSW nearest neighbours, Leiden with consensus, t-SNE, UMAP and PaCMAP. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+Planned modules: nearest neighbours (exact and HNSW), centralities, t-SNE, UMAP and PaCMAP. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
 
 ## Community detection
 
