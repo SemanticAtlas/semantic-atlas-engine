@@ -35,7 +35,7 @@ Built package of [semantic-atlas-engine](https://github.com/SemanticAtlas/semant
 \`\`\`
 README
 
-index=$(mktemp)
+index=$(mktemp -u)  # must not exist yet: git creates the index
 GIT_INDEX_FILE="$index" git --work-tree="$stage" add -A
 tree=$(GIT_INDEX_FILE="$index" git write-tree)
 rm -f "$index"
