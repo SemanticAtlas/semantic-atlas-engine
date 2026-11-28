@@ -121,7 +121,7 @@ fn lfr_nominal_mixing_0_3() {
 }
 
 /// Asked for μ = 0.5, networkx gives a measured mixing of 0.73, beyond the regime where modularity
-/// recovers LFR communities: the 0.70 target is **not** met (ARI 0.41 to 0.48 with seeds 0..5).
+/// recovers LFR communities: the 0.70 target is **not** met (ARI 0.40 to 0.49 with seeds 0 to 4).
 /// This test only guards the measured level against regressions.
 #[test]
 fn lfr_nominal_mixing_0_5_measured_floor() {

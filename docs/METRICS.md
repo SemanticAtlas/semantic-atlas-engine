@@ -83,12 +83,12 @@ Tests in `crates/engine/tests` (native) and `npm/tests/communities.test.ts` (Web
 
 | Benchmark | Measure | Target | Result |
 |---|---|---|---|
-| Karate club, modularity γ = 1, seeds 0 to 19 | Q | ≥ 0.415 | 0.4198 (the known optimum, 4 communities) or above 0.415 for every seed |
+| Karate club, modularity γ = 1, seeds 0 to 19 | Q | ≥ 0.415 | 0.41979, the known optimum (4 communities), for all 20 seeds |
 | Karate club, γ = 0.5 (0.3 to 0.6 also give 2 communities) | ARI to the two factions | ≥ 0.77 | 0.7716, 2 communities, every seed |
 | Planted partition, 10 × 100 nodes, p_in = 0.2, p_out = 0.01 | ARI | ≥ 0.95 | 1.0 |
 | LFR n = 1000, measured mixing 0.30 | ARI, 5 seeds | ≥ 0.90 | 0.9985 |
-| LFR n = 1000, measured mixing 0.50 | ARI, 5 seeds | ≥ 0.70 | 0.965 to 0.980; consensus 0.980 |
+| LFR n = 1000, measured mixing 0.50 | ARI, 5 seeds | ≥ 0.70 | 0.955 to 0.980; consensus 0.980 |
 | LFR n = 1000, networkx μ = 0.3 (measured 0.47) | ARI, 5 seeds | ≥ 0.90 | 0.995 |
-| LFR n = 1000, networkx μ = 0.5 (measured 0.73) | ARI, 5 seeds | ≥ 0.70 | **0.41 to 0.48: missed**; consensus of 10 runs 0.65 |
+| LFR n = 1000, networkx μ = 0.5 (measured 0.73) | ARI, 5 seeds | ≥ 0.70 | **0.40 to 0.49: missed**; consensus of 10 runs 0.656 |
 
 The LFR graphs come from `networkx.generators.community.LFR_benchmark_graph` (n = 1000, τ1 = 2.5, τ2 = 1.5, maximal degree 50, communities of 20 to 100 nodes, seed 1, self-loops removed). networkx 2.8.8 overshoots the requested mixing parameter by about half and the average degree by about 40 % ([upstream-bugs.md](../upstream-bugs.md)), so two pairs of graphs are kept: **calibrated** ones (`lfr-mu0.30`, `lfr-mu0.50`: requested μ = 0.19 and 0.33 with average degree 15, measured mixing 0.299 and 0.498, average degree 19.0 and 19.5) and **nominal** ones (`lfr-nominal-mu0.3`, `lfr-nominal-mu0.5`: requested μ = 0.3 and 0.5 with average degree 20, measured 0.473 and 0.735, average degree 28). The measured mixing is the mean over nodes of the share of their edges leaving their community, which is what μ means in LFR. Beyond a mixing of about 0.5, communities are no longer denser inside than outside, and modularity-based methods lose them (Lancichinetti and Fortunato, 2009).
