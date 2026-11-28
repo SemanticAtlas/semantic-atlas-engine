@@ -182,6 +182,33 @@ pub fn layer_norm(x: &mut [f32], h: usize, w: &[f32], b: Option<&[f32]>, eps: f3
     }
 }
 
+/// Root-mean-square normalisation of each row of `h` values, in place: `x / sqrt(mean(x^2) + eps) * w`.
+///
+/// # Panics
+/// If `x.len()` is not a multiple of `h` or `w` does not hold `h` values.
+pub fn rms_norm(x: &mut [f32], h: usize, w: &[f32], eps: f32) {
+    assert!(x.len().is_multiple_of(h) && w.len() == h);
+    let n = h as f32;
+    for row in x.chunks_exact_mut(h) {
+        let mut l = [0f32; 4];
+        let chunks = row.chunks_exact(4);
+        let rest = chunks.remainder();
+        for c in chunks {
+            for i in 0..4 {
+                l[i] += c[i] * c[i];
+            }
+        }
+        let mut ss = (l[0] + l[1]) + (l[2] + l[3]);
+        for &v in rest {
+            ss += v * v;
+        }
+        let inv = 1.0 / (ss / n + eps).sqrt();
+        for (v, &wi) in row.iter_mut().zip(w) {
+            *v = *v * inv * wi;
+        }
+    }
+}
+
 /// `x += y`, elementwise.
 pub fn add_assign(x: &mut [f32], y: &[f32]) {
     for (a, &b) in x.iter_mut().zip(y) {
@@ -403,6 +430,59 @@ pub fn attention(
                 32 => attend_fixed::<32>(qi, &sc.kh, &sc.vh, lo, hi, s, o, scale),
                 64 => attend_fixed::<64>(qi, &sc.kh, &sc.vh, lo, hi, s, o, scale),
                 _ => attend_any(qi, &sc.kh, &sc.vh, lo, hi, s, o, scale, &mut sc.acc),
+            }
+        }
+    }
+}
+
+/// Causal attention of one sequence with grouped key and value heads (decoder models such as
+/// Qwen3): `q` is `(seq, heads * d)`, `k` and `v` are `(seq, kv_heads * d)`; query head `h` uses
+/// key head `h / (heads / kv_heads)`, and token `i` sees tokens `0..=i`. Writes
+/// `out[t * heads * d + h * d + e]`.
+///
+/// # Panics
+/// If `kv_heads` does not divide `heads` or a slice is too short.
+#[allow(clippy::too_many_arguments)]
+pub fn causal_attention(
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    seq: usize,
+    heads: usize,
+    kv_heads: usize,
+    d: usize,
+    out: &mut [f32],
+    sc: &mut AttentionScratch,
+) {
+    assert!(kv_heads > 0 && heads.is_multiple_of(kv_heads) && seq > 0);
+    let (hd, kvd) = (heads * d, kv_heads * d);
+    assert!(
+        q.len() >= seq * hd
+            && k.len() >= seq * kvd
+            && v.len() >= seq * kvd
+            && out.len() >= seq * hd
+    );
+    let group = heads / kv_heads;
+    let scale = 1.0 / (d as f32).sqrt();
+    sc.kh.resize(seq * d, 0.0);
+    sc.vh.resize(seq * d, 0.0);
+    sc.s.resize(seq, 0.0);
+    for g in 0..kv_heads {
+        for j in 0..seq {
+            let at = j * kvd + g * d;
+            sc.kh[j * d..(j + 1) * d].copy_from_slice(&k[at..at + d]);
+            sc.vh[j * d..(j + 1) * d].copy_from_slice(&v[at..at + d]);
+        }
+        for h in g * group..(g + 1) * group {
+            for i in 0..seq {
+                let qi = &q[i * hd + h * d..i * hd + h * d + d];
+                let o = &mut out[i * hd + h * d..i * hd + h * d + d];
+                let s = &mut sc.s[..=i];
+                match d {
+                    64 => attend_fixed::<64>(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale),
+                    128 => attend_fixed::<128>(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale),
+                    _ => attend_any(qi, &sc.kh, &sc.vh, 0, i + 1, s, o, scale, &mut sc.acc),
+                }
             }
         }
     }

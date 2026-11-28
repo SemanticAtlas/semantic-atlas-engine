@@ -1,4 +1,4 @@
-//! Sentence-embedding inference: BERT and ModernBERT encoders on candle, with Q8_0 weights and
+//! Sentence-embedding inference: BERT and ModernBERT encoders, and Qwen3 embedding decoders, on candle, with Q8_0 weights and
 //! a fast Q8_0 x Q8 matrix product for WebAssembly `simd128` ([`kernel`]).
 //!
 //! Tokenization is done by the caller (the token ids include the special tokens, and the
@@ -32,6 +32,7 @@ mod modernbert;
 mod nn;
 pub mod ops;
 pub mod q8;
+mod qwen3;
 mod weights;
 
 pub use weights::{Format, decode_f32};
@@ -81,6 +82,8 @@ pub enum Pooling {
     Cls,
     /// Mean over all tokens.
     Mean,
+    /// Last token (decoder embedding models such as Qwen3).
+    Last,
 }
 
 impl Pooling {
@@ -90,6 +93,7 @@ impl Pooling {
         match self {
             Pooling::Cls => "cls",
             Pooling::Mean => "mean",
+            Pooling::Last => "last",
         }
     }
 
@@ -97,6 +101,7 @@ impl Pooling {
         match s {
             "cls" => Some(Pooling::Cls),
             "mean" => Some(Pooling::Mean),
+            "last" => Some(Pooling::Last),
             _ => None,
         }
     }
@@ -148,7 +153,7 @@ impl Default for Options {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
-    /// `bert` or `modernbert`.
+    /// `bert`, `modernbert` or `qwen3`.
     pub model_type: String,
     /// Size of the vectors.
     pub dims: usize,
@@ -203,6 +208,7 @@ pub fn truncate(ids: &[u32], max: usize) -> Vec<u32> {
 enum Model {
     Bert(bert::Bert),
     ModernBert(modernbert::ModernBert),
+    Qwen3(qwen3::Qwen3),
 }
 
 /// A loaded encoder.
@@ -242,6 +248,12 @@ impl Embedder {
                 "Q8 products need Q8_0 weights: use a GGUF file or set quantize",
             ));
         }
+        // Official llama.cpp GGUF of a Qwen3 embedding model: configuration in the metadata.
+        if config_json.trim().is_empty() && w.meta("general.architecture") == Some("qwen3") {
+            let cfg = qwen3::Config::from_metadata(&w)?;
+            let model = Model::Qwen3(qwen3::Qwen3::load(&mut w, cfg, opts.max_tokens)?);
+            return Self::finish(w, model, "qwen3".into(), Pooling::Last, opts);
+        }
         let config = if config_json.trim().is_empty() {
             w.meta("semantic_atlas.config")
                 .ok_or_else(|| Error::new("no model configuration given or stored in the file"))?
@@ -265,6 +277,16 @@ impl Embedder {
             ),
             other => return Err(Error::new(format!("unsupported model_type {other}"))),
         };
+        Self::finish(w, model, model_type, default_pooling, opts)
+    }
+
+    fn finish(
+        w: Weights,
+        model: Model,
+        model_type: String,
+        default_pooling: Pooling,
+        opts: &Options,
+    ) -> Result<Self> {
         let pooling = opts
             .pooling
             .or_else(|| w.meta("semantic_atlas.pooling").and_then(Pooling::parse))
@@ -277,6 +299,12 @@ impl Embedder {
                 m.cfg.max_position_embeddings.min(opts.max_tokens),
             ),
             Model::ModernBert(m) => (
+                m.cfg.hidden_size,
+                m.cfg.num_hidden_layers,
+                m.vocab(),
+                m.max_len,
+            ),
+            Model::Qwen3(m) => (
                 m.cfg.hidden_size,
                 m.cfg.num_hidden_layers,
                 m.vocab(),
@@ -383,12 +411,9 @@ impl Embedder {
         let hidden = match &self.model {
             Model::Bert(m) => m.forward(ids, &mut ctx)?,
             Model::ModernBert(m) => m.forward(ids, &mut ctx)?,
+            Model::Qwen3(m) => m.forward(ids, &mut ctx)?,
         };
-        Ok(nn::pool(
-            &hidden,
-            self.info.dims,
-            self.info.pooling == Pooling::Cls,
-        ))
+        Ok(nn::pool(&hidden, self.info.dims, self.info.pooling))
     }
 
     /// Embeds one sequence, truncating it to [`Embedder::max_tokens`] with [`truncate`], and

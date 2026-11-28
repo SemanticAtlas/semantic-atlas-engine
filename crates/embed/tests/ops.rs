@@ -238,3 +238,87 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn rms_norm_matches_float64() {
+    let (rows, h) = (6, 128);
+    let x = lcg(11, rows * h, 3.0);
+    let w = lcg(12, h, 1.0);
+    let mut y = x.clone();
+    ops::rms_norm(&mut y, h, &w, 1e-6);
+    for r in 0..rows {
+        let row: Vec<f64> = x[r * h..(r + 1) * h]
+            .iter()
+            .map(|&v| f64::from(v))
+            .collect();
+        let ms = row.iter().map(|v| v * v).sum::<f64>() / h as f64;
+        for j in 0..h {
+            let want = row[j] / (ms + 1e-6).sqrt() * f64::from(w[j]);
+            assert!((f64::from(y[r * h + j]) - want).abs() < 2e-5, "{r} {j}");
+        }
+    }
+}
+
+/// Causal attention with grouped key and value heads, in float64: query head `h` uses key
+/// head `h / (heads / kv_heads)`, token `i` sees tokens `0..=i`.
+fn causal_gqa64(
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    seq: usize,
+    heads: usize,
+    kv_heads: usize,
+    d: usize,
+) -> Vec<f64> {
+    let group = heads / kv_heads;
+    let mut out = vec![0f64; seq * heads * d];
+    for h in 0..heads {
+        let g = h / group;
+        for i in 0..seq {
+            let mut s: Vec<f64> = (0..=i)
+                .map(|j| {
+                    (0..d)
+                        .map(|e| {
+                            f64::from(q[i * heads * d + h * d + e])
+                                * f64::from(k[j * kv_heads * d + g * d + e])
+                        })
+                        .sum::<f64>()
+                        / (d as f64).sqrt()
+                })
+                .collect();
+            let max = s.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let total: f64 = s
+                .iter_mut()
+                .map(|x| {
+                    *x = (*x - max).exp();
+                    *x
+                })
+                .sum();
+            for e in 0..d {
+                out[i * heads * d + h * d + e] = (0..=i)
+                    .map(|j| s[j] / total * f64::from(v[j * kv_heads * d + g * d + e]))
+                    .sum();
+            }
+        }
+    }
+    out
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn causal_gqa_attention_matches_float64(seq in 1usize..30, kv_heads in 1usize..3, group in 1usize..4, big in any::<bool>(), seed in any::<u64>()) {
+        let d = if big { 128 } else { 16 };
+        let heads = kv_heads * group;
+        let q = lcg(seed, seq * heads * d, 1.0);
+        let k = lcg(seed ^ 1, seq * kv_heads * d, 1.0);
+        let v = lcg(seed ^ 2, seq * kv_heads * d, 2.0);
+        let mut out = vec![f32::NAN; seq * heads * d];
+        ops::causal_attention(&q, &k, &v, seq, heads, kv_heads, d, &mut out, &mut ops::AttentionScratch::default());
+        let want = causal_gqa64(&q, &k, &v, seq, heads, kv_heads, d);
+        for (g, w) in out.iter().zip(&want) {
+            prop_assert!((f64::from(*g) - w).abs() < 2e-5, "{} vs {}", g, w);
+        }
+    }
+}

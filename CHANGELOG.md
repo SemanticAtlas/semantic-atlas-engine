@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Spike S5 (branch `spike/s5-qwen3`, not released): Qwen3 embedding decoders (Qwen3-Embedding-0.6B) read from Qwen's official llama.cpp GGUF as it is (configuration from the `qwen3.*` metadata), with causal grouped-query attention (`ops::causal_attention`), RMS normalisation (`ops::rms_norm`) and last-token pooling (`Pooling::Last`, `"last"`). Parity with transformers float32: cosine ≥ 0.9989 on 12 FR/EN inputs, native and wasm.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
