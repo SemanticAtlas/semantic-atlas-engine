@@ -1,0 +1,118 @@
+{
+  "granite-r2": {
+    "license": "apache-2.0",
+    "pooling": "cls",
+    "prefix": {
+      "query": "",
+      "passage": ""
+    },
+    "sources": {
+      "onnx": {
+        "repo": "onnx-community/granite-embedding-97m-multilingual-r2-ONNX",
+        "revision": "536a9f241cb3f02a9c5995a1e708c784bd274859",
+        "files": {
+          "onnx/model.onnx": {
+            "size": 390004608,
+            "sha256": "68e592b160673d30250824c1116bc6ab33f70efb22b97c9e1d7ce1e69c1c9d70"
+          },
+          "onnx/model_quantized.onnx": {
+            "size": 97858099,
+            "sha256": "704c1ebca5fbb7cd83ced41827658ac4c9990c64f7f2874d22b78044e5022e22"
+          },
+          "tokenizer.json": {
+            "size": 25301671,
+            "sha256": "51947676cae1f991fa51c6b9a24e14ee5460e5f0b9f692f13bb3159829d1592a"
+          },
+          "config.json": {
+            "size": 1215,
+            "sha256": null
+          },
+          "tokenizer_config.json": {
+            "size": 12860,
+            "sha256": null
+          }
+        }
+      },
+      "origin": {
+        "repo": "ibm-granite/granite-embedding-97m-multilingual-r2",
+        "revision": "835ad14087e140460703cf0fae09f97d469d65c2",
+        "files": {
+          "model.safetensors": {
+            "size": 194889568,
+            "sha256": "f3ea88b230492811046145513710e76b4cc8c2ad49e8708da0e7247e548903be"
+          },
+          "config.json": {
+            "size": 1216,
+            "sha256": null
+          },
+          "tokenizer.json": {
+            "size": 25301672,
+            "sha256": "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f"
+          },
+          "1_Pooling/config.json": {
+            "size": 313,
+            "sha256": null
+          }
+        }
+      }
+    }
+  },
+  "e5-small": {
+    "license": "mit",
+    "pooling": "mean",
+    "prefix": {
+      "query": "query: ",
+      "passage": "passage: "
+    },
+    "sources": {
+      "onnx": {
+        "repo": "Xenova/multilingual-e5-small",
+        "revision": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "files": {
+          "onnx/model.onnx": {
+            "size": 470268533,
+            "sha256": "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff"
+          },
+          "onnx/model_quantized.onnx": {
+            "size": 118308185,
+            "sha256": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193"
+          },
+          "tokenizer.json": {
+            "size": 17082730,
+            "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+          },
+          "config.json": {
+            "size": 658,
+            "sha256": null
+          },
+          "tokenizer_config.json": {
+            "size": 443,
+            "sha256": null
+          }
+        }
+      },
+      "origin": {
+        "repo": "intfloat/multilingual-e5-small",
+        "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+        "files": {
+          "model.safetensors": {
+            "size": 470641600,
+            "sha256": "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477"
+          },
+          "config.json": {
+            "size": 655,
+            "sha256": null
+          },
+          "tokenizer.json": {
+            "size": 17082730,
+            "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+          },
+          "1_Pooling/config.json": {
+            "size": 200,
+            "sha256": null
+          }
+        }
+      }
+    }
+  }
+}

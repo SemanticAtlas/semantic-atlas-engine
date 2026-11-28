@@ -1,0 +1,37 @@
+{
+	"note": "Fixed inputs for the inference spike S1. 'pairs' are translations (cross-lingual check); 'long' exceeds 512 tokens to check truncation detection.",
+	"texts": [
+		{ "id": "fr-astro-1", "lang": "fr", "text": "Les naines blanches sont les restes compacts d'étoiles de faible masse qui ont épuisé leur combustible nucléaire." },
+		{ "id": "en-astro-1", "lang": "en", "text": "White dwarfs are the compact remnants of low-mass stars that have exhausted their nuclear fuel." },
+		{ "id": "fr-cuisine-1", "lang": "fr", "text": "Pour réussir une pâte brisée, il faut travailler le beurre froid du bout des doigts sans trop pétrir." },
+		{ "id": "en-cuisine-1", "lang": "en", "text": "To make good shortcrust pastry, rub the cold butter in with your fingertips and do not over-knead." },
+		{ "id": "fr-jazz-1", "lang": "fr", "text": "Le bebop a imposé des tempos rapides et des harmonies complexes, avec Charlie Parker et Dizzy Gillespie." },
+		{ "id": "en-jazz-1", "lang": "en", "text": "Bebop brought fast tempos and complex harmonies, led by Charlie Parker and Dizzy Gillespie." },
+		{ "id": "fr-crypto-1", "lang": "fr", "text": "Le chiffrement asymétrique repose sur une paire de clés : une clé publique et une clé privée." },
+		{ "id": "en-crypto-1", "lang": "en", "text": "Asymmetric encryption relies on a key pair: a public key and a private key." },
+		{ "id": "fr-droit-1", "lang": "fr", "text": "La responsabilité civile contractuelle suppose l'inexécution d'une obligation née d'un contrat." },
+		{ "id": "en-droit-1", "lang": "en", "text": "Contractual liability requires the non-performance of an obligation arising from a contract." },
+		{ "id": "fr-botanique-1", "lang": "fr", "text": "La photosynthèse transforme l'énergie lumineuse en énergie chimique dans les chloroplastes." },
+		{ "id": "en-botanique-1", "lang": "en", "text": "Photosynthesis converts light energy into chemical energy inside chloroplasts." },
+		{ "id": "fr-rome-1", "lang": "fr", "text": "Sous Auguste, Rome entre dans une longue période de paix intérieure appelée Pax Romana." },
+		{ "id": "en-rome-1", "lang": "en", "text": "Under Augustus, Rome entered a long period of internal peace known as the Pax Romana." },
+		{ "id": "fr-alpi-1", "lang": "fr", "text": "En haute montagne, l'encordement et l'assurage sur relais limitent les conséquences d'une chute." },
+		{ "id": "en-alpi-1", "lang": "en", "text": "In high mountains, roping up and belaying from anchors limit the consequences of a fall." },
+		{ "id": "fr-impr-1", "lang": "fr", "text": "Monet peignait en plein air pour saisir les variations de la lumière sur la cathédrale de Rouen." },
+		{ "id": "en-impr-1", "lang": "en", "text": "Monet painted outdoors to capture the changing light on Rouen Cathedral." },
+		{ "id": "fr-info-1", "lang": "fr", "text": "Un arbre binaire de recherche permet d'insérer et de retrouver une clé en temps logarithmique s'il est équilibré." },
+		{ "id": "en-info-1", "lang": "en", "text": "A balanced binary search tree inserts and finds a key in logarithmic time." },
+		{ "id": "fr-short", "lang": "fr", "text": "Réunion lundi." },
+		{ "id": "en-short", "lang": "en", "text": "Meeting on Monday." },
+		{ "id": "mixed", "lang": "mixed", "text": "Notes de lecture : the paper argues que les graphes de connaissances améliorent la recherche sémantique." },
+		{ "id": "special", "lang": "fr", "text": "Équation : E = mc² — coût ≈ 12 € ; « guillemets » et emoji 🚀 ; code `x => x * 2`." },
+		{ "id": "empty-ish", "lang": "fr", "text": " " },
+		{ "id": "long", "lang": "fr", "text": "REPEAT" }
+	],
+	"queries": [
+		{ "id": "q-fr-astro", "lang": "fr", "text": "que devient une étoile à la fin de sa vie", "relevant": ["fr-astro-1", "en-astro-1"] },
+		{ "id": "q-en-crypto", "lang": "en", "text": "public key cryptography", "relevant": ["fr-crypto-1", "en-crypto-1"] },
+		{ "id": "q-fr-cuisine", "lang": "fr", "text": "recette de pâte à tarte", "relevant": ["fr-cuisine-1", "en-cuisine-1"] },
+		{ "id": "q-en-jazz", "lang": "en", "text": "fast jazz from the 1940s", "relevant": ["fr-jazz-1", "en-jazz-1"] }
+	]
+}

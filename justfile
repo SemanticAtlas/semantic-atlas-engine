@@ -43,6 +43,15 @@ docs:
 fixtures:
     python3 -I scripts/make-tiny-models.py
 
+# Convert the real models of the parity tests and the benchmark into target/models (no commit)
+models:
+    node scripts/prepare-models.mjs
+
+# Benchmark embed.wasm in Node on the real models (pinned to CPU 0); results in target/bench
+bench-embed: wasm
+    cd npm && npm run build
+    node scripts/bench-embed.mjs --runs 7 --cpu 0
+
 # Everything CI runs; run it before committing
 check: fmt clippy test-rust test-js reproducible docs
 
