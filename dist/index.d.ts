@@ -42,29 +42,33 @@ export interface ForceParams {
 /** A running force simulation, owned by the engine until `dispose()`. */
 export interface Simulation {
     readonly n: number;
+    /** 2 or 3. */
+    readonly dims: 2 | 3;
     /** Runs up to `ticks` ticks (fewer once stable); returns the temperature. */
     step(ticks: number): number;
     alpha(): number;
     isStable(): boolean;
     kineticEnergy(): number;
-    /** Copy of the positions. */
+    /** Copy of the positions (`z` in 3D only). */
     positions(): {
         x: Float32Array;
         y: Float32Array;
+        z?: Float32Array;
     };
-    /** Copies the positions into `x` and `y` (length n), without allocating. */
-    positionsInto(x: Float32Array, y: Float32Array): void;
-    pin(i: number, x: number, y: number): void;
+    /** Copies the positions into `x`, `y` and, in 3D, `z` (length n), without allocating. */
+    positionsInto(x: Float32Array, y: Float32Array, z?: Float32Array): void;
+    /** Fixes node `i`; in 3D, without `z` the node keeps its third coordinate. */
+    pin(i: number, x: number, y: number, z?: number): void;
     unpin(i: number): void;
     reheat(alpha: number): void;
     setParams(params: Partial<ForceParams>): void;
     params(): ForceParams;
-    /** Moves every node (length n each), for example to a projection. */
-    setPositions(x: Float32Array, y: Float32Array): void;
+    /** Moves every node (length n each), for example to a projection; in 3D without `z` the third coordinates are kept. */
+    setPositions(x: Float32Array, y: Float32Array, z?: Float32Array): void;
     /** Group of each node, for the cohesion force. */
     setGroups(groups: Uint32Array): void;
-    /** Target of each node, for the anchoring force. */
-    setAnchors(x: Float32Array, y: Float32Array): void;
+    /** Target of each node, for the anchoring force; in 3D without `z` the targets are in the plane z = 0. */
+    setAnchors(x: Float32Array, y: Float32Array, z?: Float32Array): void;
     /** Cohesion 0 to 1 (pull to the group's centre), anchoring 0 to 1 (spring to the target, other forces fading), collision radius. */
     setForces(forces: Partial<ExtraForces>): void;
     forces(): ExtraForces;
@@ -78,6 +82,8 @@ export interface ExtraForces {
 export interface SimulationOptions {
     /** Multiply each link's stiffness by its weight (for example a similarity). */
     weighted?: boolean;
+    /** 2 (default) or 3 dimensions. In 3D the default parameters use `theta = 0.6`. */
+    dims?: 2 | 3;
 }
 export interface Engine extends Metrics, CommunityApi, ProjectionApi {
     readonly abiVersion: number;
@@ -90,7 +96,8 @@ export interface Engine extends Metrics, CommunityApi, ProjectionApi {
     rngSequence(seed: number, length: number): Uint32Array;
     /** Current size of the module's linear memory, in bytes. */
     memoryBytes(): number;
-    defaultForceParams(): ForceParams;
+    /** Default parameters; in 3D (`dims = 3`), `theta = 0.6`. */
+    defaultForceParams(dims?: 2 | 3): ForceParams;
     /** Starts a force simulation on the links of `m` (use a symmetric matrix). */
     createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number, options?: SimulationOptions): Simulation;
 }

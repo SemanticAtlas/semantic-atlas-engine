@@ -93,13 +93,16 @@ export async function loadEngine(source) {
         const values = Float32Array.from(PARAM_KEYS.map((k) => params[k]));
         return withInputs([values], ([ptr]) => f(ptr));
     };
-    const defaultForceParams = () => {
+    const defaultForceParams = (dims = 2) => {
         const bytes = PARAM_KEYS.length * 4;
         const ptr = x.sa_alloc(bytes);
         if (ptr === 0)
             throw new Error('Engine out of memory');
         try {
-            x.sa_sim_default_params(ptr);
+            if (dims === 3)
+                x.sa_sim_default_params3(ptr);
+            else
+                x.sa_sim_default_params(ptr);
             const v = new Float32Array(x.memory.buffer, ptr, PARAM_KEYS.length);
             // f32 values printed back with 7 significant digits (0.9 rather than 0.8999999761581421).
             return Object.fromEntries(PARAM_KEYS.map((k, i) => [k, Number(v[i].toPrecision(7))]));
@@ -109,7 +112,8 @@ export async function loadEngine(source) {
         }
     };
     const createSimulation = (m, overrides = {}, seed = 0, options = {}) => {
-        let current = { ...defaultForceParams(), ...overrides };
+        const dims = options.dims === 3 ? 3 : 2;
+        let current = { ...defaultForceParams(dims), ...overrides };
         const rows = new Uint32Array(m.targets.length);
         for (let i = 0; i < m.n; i++)
             rows.fill(i, m.offsets[i], m.offsets[i + 1]);
@@ -118,7 +122,12 @@ export async function loadEngine(source) {
             throw new Error(lastError());
         let handle;
         try {
-            handle = withParams(current, (p) => (options.weighted ? x.sa_sim_new_weighted(csr, p, seed >>> 0) : x.sa_sim_new(csr, p, seed >>> 0)));
+            handle = withParams(current, (p) => {
+                const s = seed >>> 0;
+                if (dims === 3)
+                    return options.weighted ? x.sa_sim_new3_weighted(csr, p, s) : x.sa_sim_new3(csr, p, s);
+                return options.weighted ? x.sa_sim_new_weighted(csr, p, s) : x.sa_sim_new(csr, p, s);
+            });
         }
         finally {
             x.sa_csr_drop(csr);
@@ -142,8 +151,14 @@ export async function loadEngine(source) {
                 throw new Error('one value per node is expected');
             check(withInputs([px, py], ([a, b]) => f(live(), a, b)));
         };
+        const triple = (px, py, pz, f) => {
+            if (px.length !== n || py.length !== n || pz.length !== n)
+                throw new Error('one value per node is expected');
+            check(withInputs([px, py, pz], ([a, b, c]) => f(live(), a, b, c)));
+        };
         return {
             n,
+            dims,
             step: (ticks) => x.sa_sim_step(live(), Math.max(0, Math.floor(ticks))),
             alpha: () => x.sa_sim_alpha(live()),
             isStable() {
@@ -152,17 +167,24 @@ export async function loadEngine(source) {
             kineticEnergy: () => x.sa_sim_energy(live()),
             positions() {
                 const h = live();
-                return {
+                const out = {
                     x: new Float32Array(x.memory.buffer, x.sa_sim_x(h), n).slice(),
                     y: new Float32Array(x.memory.buffer, x.sa_sim_y(h), n).slice(),
                 };
+                if (dims === 3)
+                    out.z = new Float32Array(x.memory.buffer, x.sa_sim_z(h), n).slice();
+                return out;
             },
-            positionsInto(outX, outY) {
+            positionsInto(outX, outY, outZ) {
                 const h = live();
                 outX.set(new Float32Array(x.memory.buffer, x.sa_sim_x(h), n));
                 outY.set(new Float32Array(x.memory.buffer, x.sa_sim_y(h), n));
+                if (dims === 3 && outZ)
+                    outZ.set(new Float32Array(x.memory.buffer, x.sa_sim_z(h), n));
             },
-            pin: (i, px, py) => check(x.sa_sim_pin(live(), i, px, py)),
+            pin(i, px, py, pz) {
+                check(pz === undefined ? x.sa_sim_pin(live(), i, px, py) : x.sa_sim_pin3(live(), i, px, py, pz));
+            },
             unpin: (i) => check(x.sa_sim_unpin(live(), i)),
             reheat: (alpha) => x.sa_sim_reheat(live(), alpha),
             setParams(params) {
@@ -171,11 +193,17 @@ export async function loadEngine(source) {
                 current = next;
             },
             params: () => ({ ...current }),
-            setPositions(px, py) {
-                pair(px, py, (h, a, b) => x.sa_sim_set_positions(h, a, b, n));
+            setPositions(px, py, pz) {
+                if (pz)
+                    triple(px, py, pz, (h, a, b, c) => x.sa_sim_set_positions3(h, a, b, c, n));
+                else
+                    pair(px, py, (h, a, b) => x.sa_sim_set_positions(h, a, b, n));
             },
-            setAnchors(px, py) {
-                pair(px, py, (h, a, b) => x.sa_sim_set_anchors(h, a, b, n));
+            setAnchors(px, py, pz) {
+                if (pz)
+                    triple(px, py, pz, (h, a, b, c) => x.sa_sim_set_anchors3(h, a, b, c, n));
+                else
+                    pair(px, py, (h, a, b) => x.sa_sim_set_anchors(h, a, b, n));
             },
             setGroups(groups) {
                 if (groups.length !== n)

@@ -36,6 +36,14 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_sim_set_groups(h, groups, n) -> 1/0` | Group of each node (`u32`), for cohesion |
 | `sa_sim_set_anchors(h, x, y, n) -> 1/0` | Target of each node, for anchoring |
 | `sa_sim_set_extra(h, cohesion, anchor, collide) -> 1/0` | Cohesion and anchoring (0 to 1, clamped), collision radius |
+| `sa_sim_default_params3(out)` | Writes the 9 default 3D parameters (`theta = 0.6`) |
+| `sa_sim_new3(csr, params, seed) -> handle` | 3D force simulation (0 for `params`: the 3D defaults); every `sa_sim_*` function works on it |
+| `sa_sim_new3_weighted(csr, params, seed) -> handle` | Same, each link's stiffness multiplied by its weight |
+| `sa_sim_dims(h) -> 2/3` | Dimensions of a simulation, 0 for an unknown handle |
+| `sa_sim_z(h) -> ptr` | The `n` third coordinates of a 3D simulation (null in 2D), valid until the next call |
+| `sa_sim_pin3(h, i, x, y, z) -> 1/0` | Fixes node `i` in 3D (`z` ignored in 2D); `sa_sim_pin` on a 3D simulation keeps the node's `z` |
+| `sa_sim_set_positions3(h, x, y, z, n) -> 1/0` | Moves every node in 3D (`z` ignored in 2D); `sa_sim_set_positions` on a 3D simulation keeps the `z` |
+| `sa_sim_set_anchors3(h, x, y, z, n) -> 1/0` | Targets in 3D (`z` ignored in 2D); `sa_sim_set_anchors` on a 3D simulation puts them at `z = 0` |
 
 ## Graph and vector measures (`engine.wasm`, ABI version 1)
 
