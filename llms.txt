@@ -6,5 +6,6 @@
 
 - [Semantic Atlas engine](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/README.md): The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). It is compiled:
 - [Changelog](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/CHANGELOG.md): All notable changes to this project are documented in this file.
-- [WebAssembly ABI (version 1)](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ABI.md): The module exports plain C functions and its `memory`. It imports nothing. It is single-threaded.
+- [WebAssembly ABI (engine version 1, embedding version 1)](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ABI.md): The module exports plain C functions and its `memory`. It imports nothing. It is single-threaded.
 - [Architecture](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ARCHITECTURE.md): The model follows d3-force, so layouts behave like the graph views users know:
+- [Embedding inference](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/EMBEDDINGS.md): Local sentence embeddings for two multilingual encoders, compiled to a separate WebAssembly module (`embed.wasm`) that only an embedding worker loads. `engine.wasm` does not contain any of it and keeps its size.

@@ -4,7 +4,10 @@
 |---|---|
 | `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation) |
 | `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
-| `npm/` | Package `@semanticatlas/engine`: TypeScript loader and the built `engine.wasm` |
+| `crates/embed` | Embedding inference: BERT and ModernBERT encoders, GGUF and safetensors loading, the Q8_0 x Q8 kernel ([EMBEDDINGS.md](EMBEDDINGS.md)) |
+| `crates/embed-wasm` | `embed.wasm`, a separate module with its own C ABI, loaded only by an embedding worker |
+| `crates/convert` | `semantic-atlas-convert`: deterministic safetensors to GGUF Q8_0 conversion |
+| `npm/` | Package `@semanticatlas/engine`: TypeScript loaders (`.` and `./embed`) and the built `engine.wasm` and `embed.wasm` |
 
 ## Force simulation (`physics`)
 
@@ -19,10 +22,10 @@ Nodes start on a phyllotaxis spiral, which is deterministic. The seed only drive
 
 Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
 
-Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, 3D physics, and embedding inference (Candle, see spike S1 in semantic-atlas-core). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, and 3D physics. Embedding inference is in `crates/embed` (see [EMBEDDINGS.md](EMBEDDINGS.md)). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
 
 ## Build settings
 
-- `opt-level = "s"`, `lto`, `codegen-units = 1`, `panic = "abort"`, `strip`: a small, deterministic module.
+- `opt-level = "s"`, `lto`, `codegen-units = 1`, `panic = "abort"`, `strip`: a small, deterministic module. `embed.wasm` uses the `release-embed` profile (`opt-level = 3`), then binaryen `wasm-metadce` and `wasm-opt -O3` (pinned version_133).
 - `+simd128` on the WebAssembly target (Chromium, Firefox, Safari and iOS 16.4 or later).
 - The toolchain is pinned (`rust-toolchain.toml`), and `Cargo.lock` is committed.

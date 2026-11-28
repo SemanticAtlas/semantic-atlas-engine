@@ -8,13 +8,15 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
 > **Status: early development (0.1.0).** Distributed as a git tag, with no npm package yet: `"@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v0.1.0"` (built `dist/` and `engine.wasm` included, so no Rust toolchain is needed). Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
+>
+> **Unreleased**: local sentence embeddings (multilingual-e5-small, granite-embedding-97m-multilingual-r2) in a separate module, `embed.wasm` (270 KB gzipped), loaded only by an embedding worker. See [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 
 ## Principles
 
 - **The same results everywhere.** Every random step takes a seed, and the generator gives exactly the same sequence as the TypeScript one. Floating-point sums follow a fixed order.
-- **No network, no imports.** The WebAssembly module imports nothing. The host passes its bytes in, so it works offline and under a strict CSP (`'wasm-unsafe-eval'`).
+- **No network, no imports.** The WebAssembly modules import nothing. The host passes its bytes in, so it works offline and under a strict CSP (`'wasm-unsafe-eval'`).
 - **Plain C ABI**, no generated glue: see [docs/ABI.md](docs/ABI.md).
-- **Reproducible build**: two clean builds give the same `engine.wasm` (checked in CI).
+- **Reproducible build**: two clean builds give the same `engine.wasm` and `embed.wasm` (checked in CI).
 
 ## Usage (TypeScript)
 
@@ -26,13 +28,26 @@ const m = engine.csrFromTriplets(3, Uint32Array.of(0, 0, 2), Uint32Array.of(1, 1
 engine.symmetrize(m);
 ```
 
+Embeddings, in a worker (tokenize first, for example with `@huggingface/tokenizers`):
+
+```ts
+import { loadEmbedder } from '@semanticatlas/engine/embed';
+
+const embedder = await loadEmbedder(embedWasmBytes);
+const model = embedder.createModel(ggufBytes); // made by semantic-atlas-convert
+const vector = model.embed(tokenIds); // Float32Array, L2-normalised; throws beyond model.maxTokens
+model.dispose();
+```
+
 ## Development
 
-Requires Rust (the toolchain is pinned in `rust-toolchain.toml`, with the `wasm32-unknown-unknown` target), Node.js 22.12 or later, and [just](https://github.com/casey/just).
+Requires Rust (the toolchain is pinned in `rust-toolchain.toml`, with the `wasm32-unknown-unknown` target), Node.js 22.12 or later, and [just](https://github.com/casey/just). The build of `embed.wasm` fetches the pinned binaryen release once (Linux x86_64). The tiny test models are regenerated with Python and NumPy (`just fixtures`).
 
 ```sh
 just install
 just check   # fmt, clippy (native and wasm), Rust tests, wasm build, loader tests, reproducibility, llms.txt
+just models  # convert the real embedding models into target/models (parity tests, benchmark)
+just bench-embed
 just dist    # distribution commit on the dist branch + tag engine-dist-v<version> (pushes nothing)
 ```
 
