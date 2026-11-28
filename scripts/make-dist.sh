@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Builds the npm package and commits it, with dist/ and engine.wasm, on the `dist` branch,
+# Builds the npm package and commits it, with dist/, engine.wasm and embed.wasm, on the `dist` branch,
 # tagged `engine-dist-v<version>`. Consumers depend on it without a Rust toolchain:
 #   "@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#engine-dist-v<version>"
 # Nothing is pushed: push the branch and the tag yourself.
@@ -16,19 +16,19 @@ source_sha=$(git rev-parse HEAD)
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cp -r npm/dist npm/engine.wasm LICENSE CHANGELOG.md "$stage/"
+cp -r npm/dist npm/engine.wasm npm/embed.wasm LICENSE CHANGELOG.md "$stage/"
 cp docs/ABI.md "$stage/ABI.md"
 node -e '
 const p = require("./npm/package.json");
 delete p.devDependencies; delete p.scripts;
-p.files = ["dist", "engine.wasm", "ABI.md"];
+p.files = ["dist", "engine.wasm", "embed.wasm", "ABI.md"];
 p.gitHead = process.argv[1];
 require("fs").writeFileSync(process.argv[2] + "/package.json", JSON.stringify(p, null, "\t") + "\n");
 ' "$source_sha" "$stage"
 cat > "$stage/README.md" <<README
 # @semanticatlas/engine $version (distribution)
 
-Built package of [semantic-atlas-engine](https://github.com/SemanticAtlas/semantic-atlas-engine) at commit \`$source_sha\`: TypeScript loader (\`dist/\`) and WebAssembly module (\`engine.wasm\`, SIMD, no threads, no imports). See ABI.md and the source repository.
+Built package of [semantic-atlas-engine](https://github.com/SemanticAtlas/semantic-atlas-engine) at commit \`$source_sha\`: TypeScript loaders (\`dist/\`) and WebAssembly modules (\`engine.wasm\`, and \`embed.wasm\` for embedding workers; SIMD, no threads, no imports). See ABI.md and the source repository.
 
 \`\`\`json
 "@semanticatlas/engine": "github:SemanticAtlas/semantic-atlas-engine#$tag"
@@ -49,4 +49,4 @@ Built from $source_sha.
 Assisted-by: AI")
 git update-ref refs/heads/dist "$commit"
 git tag -a "$tag" "$commit" -m "@semanticatlas/engine $version (distribution, built from $source_sha)"
-echo "dist commit $commit, tag $tag (engine.wasm sha256 $(sha256sum npm/engine.wasm | cut -d' ' -f1))"
+echo "dist commit $commit, tag $tag (engine.wasm sha256 $(sha256sum npm/engine.wasm | cut -d' ' -f1), embed.wasm sha256 $(sha256sum npm/embed.wasm | cut -d' ' -f1))"

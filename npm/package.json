@@ -19,11 +19,17 @@
 			"types": "./dist/index.d.ts",
 			"default": "./dist/index.js"
 		},
-		"./engine.wasm": "./engine.wasm"
+		"./embed": {
+			"types": "./dist/embed.d.ts",
+			"default": "./dist/embed.js"
+		},
+		"./engine.wasm": "./engine.wasm",
+		"./embed.wasm": "./embed.wasm"
 	},
 	"files": [
 		"dist",
-		"engine.wasm"
+		"engine.wasm",
+		"embed.wasm"
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
