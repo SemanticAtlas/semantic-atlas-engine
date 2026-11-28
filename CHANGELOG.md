@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
+### Added
+
+- `projection`: maps of note vectors in 2D or 3D, deterministic for a seed (natively and in WebAssembly, bit for bit; native fixture `tests/fixtures/projections-native.json` checked by the loader tests):
+  - principal components by subspace iteration (`pca`);
+  - t-SNE with sparse affinities from the kNN graph and Barnes-Hut repulsion (quadtree, octree), early exaggeration, gains and momentum (`tsne`);
+  - UMAP: fuzzy simplicial set from the kNN graph, `(a, b)` fitted like `find_ab_params`, the reference stochastic gradient descent with negative sampling (`umap`, `find_ab`);
+  - PaCMAP: near, mid-near and further pairs, three-phase weights, Adam (`pacmap`);
+  - warm start of all three from a previous map, out-of-sample placement among the kNN neighbours (`place_among`), weighted Procrustes alignment (`procrustes`);
+  - quality: trustworthiness, continuity and preservation of the k nearest neighbours, on every point or a seeded sample (`projection_quality`).
+- C ABI of the projections in `engine.wasm` (ABI version still 1) and their TypeScript wrappers (`pca`, `tsne`, `umap`, `pacmap`, `procrustes`, `projectionQuality`, `placeAmong`).
+- `docs/PROJECTIONS.md` (API, algorithms, defaults, measured results, limits) and the cards of the quality measures in `docs/METRICS.md`.
+- `just bench-projections` (native example and Node script) on the spike S3 vectors when present: trustworthiness@10 0.924 (t-SNE), 0.930 (UMAP), 0.915 (PaCMAP), continuity ≥ 0.89, 10-NN kept ≥ 0.44, in 1.2, 0.6 and 0.3 s for 480 notes in `engine.wasm`; after adding 5 % of notes, old points move 1.3 to 4.3 % of the map's diameter.
+
+### Changed
+
+- `engine.wasm` grows from 262 KB (88 KB gzipped) to 343 KB (112 KB gzipped).
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
@@ -64,7 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
 - npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
-[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SemanticAtlas/semantic-atlas-engine/releases/tag/v0.1.0

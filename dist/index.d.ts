@@ -8,6 +8,8 @@ import { type Metrics } from './metrics.js';
 export type * from './metrics.js';
 import { type CommunityApi } from './communities.js';
 export type * from './communities.js';
+import { type ProjectionApi } from './projections.js';
+export type * from './projections.js';
 export interface CsrMatrix {
     /** Number of rows (nodes). */
     n: number;
@@ -59,7 +61,7 @@ export interface Simulation {
     params(): ForceParams;
     dispose(): void;
 }
-export interface Engine extends Metrics, CommunityApi {
+export interface Engine extends Metrics, CommunityApi, ProjectionApi {
     readonly abiVersion: number;
     /** Builds a CSR matrix from (row, column, weight) triplets; duplicates are summed. */
     csrFromTriplets(n: number, rows: Uint32Array, cols: Uint32Array, vals: Float32Array): CsrMatrix;

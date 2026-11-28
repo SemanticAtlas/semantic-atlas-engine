@@ -6,6 +6,7 @@
  */
 import { createMetrics } from './metrics.js';
 import { communityApi } from './communities.js';
+import { projectionApi } from './projections.js';
 const ABI_VERSION = 1;
 const PARAM_KEYS = [
     'linkDistance',
@@ -174,6 +175,7 @@ export async function loadEngine(source) {
     return {
         ...createMetrics({ exports: instance.exports, lastError, take }),
         ...communityApi(instance.exports),
+        ...projectionApi(instance.exports, lastError),
         abiVersion: version,
         defaultForceParams,
         createSimulation,
