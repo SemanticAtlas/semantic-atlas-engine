@@ -22,3 +22,12 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_csr_offsets(h)`, `sa_csr_targets(h)`, `sa_csr_weights(h)` | Pointers to the `n + 1` offsets, the `nnz` targets and the `nnz` weights |
 | `sa_csr_drop(h)` | Releases a matrix |
 | `sa_rng_fill(seed, out, len)` | First `len` outputs of the generator (cross-language checks) |
+| `sa_sim_default_params(out)` | Writes the 9 default parameters (`f32`) |
+| `sa_sim_new(csr, params, seed) -> handle` | Force simulation on the links of matrix `csr`; `params` points to 9 `f32` (`link_distance, link_strength, charge, theta, center, velocity_decay, alpha_min, cooling_ticks, distance_min`), or 0 for the defaults |
+| `sa_sim_set_params(h, params) -> 1/0` | Replaces the parameters |
+| `sa_sim_step(h, ticks) -> alpha` | Runs up to `ticks` ticks (fewer once stable); −1 for an unknown handle |
+| `sa_sim_alpha(h)`, `sa_sim_energy(h)` | Temperature (`f32`), kinetic energy (`f64`) |
+| `sa_sim_n(h)`, `sa_sim_x(h)`, `sa_sim_y(h)` | Number of nodes, pointers to the `n` positions (valid until the next call on `h`) |
+| `sa_sim_pin(h, i, x, y) -> 1/0`, `sa_sim_unpin(h, i) -> 1/0` | Fixes or releases node `i` |
+| `sa_sim_reheat(h, alpha)` | Sets the temperature |
+| `sa_sim_drop(h)` | Releases a simulation |

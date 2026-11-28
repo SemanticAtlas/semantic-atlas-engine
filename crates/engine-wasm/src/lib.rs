@@ -7,6 +7,7 @@
 #![allow(clippy::missing_safety_doc)] // the safety contract is the same for every export, see below
 
 use semantic_atlas_engine::graph::Csr;
+use semantic_atlas_engine::physics::{ForceParams, Simulation};
 use semantic_atlas_engine::rng::Rng;
 use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
@@ -17,6 +18,7 @@ const ALIGN: usize = 8;
 
 thread_local! {
     static CSRS: RefCell<Vec<Option<Csr>>> = const { RefCell::new(Vec::new()) };
+    static SIMS: RefCell<Vec<Option<Simulation>>> = const { RefCell::new(Vec::new()) };
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -178,4 +180,174 @@ pub unsafe extern "C" fn sa_rng_fill(seed: u32, out: *mut u32, len: u32) {
     for x in out {
         *x = rng.next_u32();
     }
+}
+
+fn store_sim(sim: Simulation) -> u32 {
+    SIMS.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some(i) = c.iter().position(Option::is_none) {
+            c[i] = Some(sim);
+            i as u32 + 1
+        } else {
+            c.push(Some(sim));
+            c.len() as u32
+        }
+    })
+}
+
+fn with_sim<R>(handle: u32, f: impl FnOnce(&mut Simulation) -> R) -> Option<R> {
+    SIMS.with(|c| {
+        c.borrow_mut()
+            .get_mut((handle as usize).wrapping_sub(1))
+            .and_then(Option::as_mut)
+            .map(f)
+    })
+}
+
+/// Number of `f32` values in a parameter block, see [`read_params`].
+pub const PARAM_COUNT: usize = 9;
+
+/// Reads a parameter block: `link_distance, link_strength, charge, theta, center,
+/// velocity_decay, alpha_min, cooling_ticks, distance_min`. A null pointer gives the defaults.
+unsafe fn read_params(ptr: *const f32) -> ForceParams {
+    if ptr.is_null() {
+        return ForceParams::default();
+    }
+    let p = unsafe { slice(ptr, PARAM_COUNT) };
+    ForceParams {
+        link_distance: p[0],
+        link_strength: p[1],
+        charge: p[2],
+        theta: p[3],
+        center: p[4],
+        velocity_decay: p[5],
+        alpha_min: p[6],
+        cooling_ticks: p[7].max(2.0) as u32,
+        distance_min: p[8],
+    }
+}
+
+/// Writes the default parameter block into `out` (`PARAM_COUNT` values).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_default_params(out: *mut f32) {
+    let d = ForceParams::default();
+    let values = [
+        d.link_distance,
+        d.link_strength,
+        d.charge,
+        d.theta,
+        d.center,
+        d.velocity_decay,
+        d.alpha_min,
+        d.cooling_ticks as f32,
+        d.distance_min,
+    ];
+    unsafe { std::slice::from_raw_parts_mut(out, PARAM_COUNT) }.copy_from_slice(&values);
+}
+
+/// Starts a force simulation on the links of the matrix `csr`; returns its handle, or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_new(csr: u32, params: *const f32, seed: u32) -> u32 {
+    let params = unsafe { read_params(params) };
+    if params.values().iter().any(|v| !v.is_finite()) {
+        return fail(&"simulation parameters must be finite");
+    }
+    with_csr(csr, |m| Simulation::new(m, params, seed))
+        .map_or_else(|| fail(&"unknown matrix handle"), store_sim)
+}
+
+/// Replaces the parameters of a simulation; returns 1, or 0 on failure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sa_sim_set_params(handle: u32, params: *const f32) -> u32 {
+    let params = unsafe { read_params(params) };
+    if params.values().iter().any(|v| !v.is_finite()) {
+        return fail(&"simulation parameters must be finite");
+    }
+    with_sim(handle, |s| s.set_params(params))
+        .map_or_else(|| fail(&"unknown simulation handle"), |()| 1)
+}
+
+/// Runs up to `ticks` ticks; returns the temperature, or -1 for an unknown handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_step(handle: u32, ticks: u32) -> f32 {
+    with_sim(handle, |s| s.step(ticks)).unwrap_or(-1.0)
+}
+
+/// Current temperature, or -1 for an unknown handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_alpha(handle: u32) -> f32 {
+    with_sim(handle, |s| s.alpha()).unwrap_or(-1.0)
+}
+
+/// Kinetic energy, or -1 for an unknown handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_energy(handle: u32) -> f64 {
+    with_sim(handle, |s| s.kinetic_energy()).unwrap_or(-1.0)
+}
+
+/// Number of nodes (0 for an unknown handle).
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_n(handle: u32) -> u32 {
+    with_sim(handle, |s| s.n() as u32).unwrap_or(0)
+}
+
+/// Pointer to the `n` horizontal positions (valid until the next call on this handle).
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_x(handle: u32) -> *const f32 {
+    with_sim(handle, |s| s.x().as_ptr()).unwrap_or(std::ptr::null())
+}
+
+/// Pointer to the `n` vertical positions.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_y(handle: u32) -> *const f32 {
+    with_sim(handle, |s| s.y().as_ptr()).unwrap_or(std::ptr::null())
+}
+
+/// Fixes node `i` at `(x, y)`; returns 1, or 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_pin(handle: u32, i: u32, x: f32, y: f32) -> u32 {
+    if !(x.is_finite() && y.is_finite()) {
+        return fail(&"pin position must be finite");
+    }
+    match with_sim(handle, |s| {
+        (i as usize) < s.n() && {
+            s.pin(i as usize, x, y);
+            true
+        }
+    }) {
+        Some(true) => 1,
+        Some(false) => fail(&"node index out of range"),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Releases node `i`; returns 1, or 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_unpin(handle: u32, i: u32) -> u32 {
+    match with_sim(handle, |s| {
+        (i as usize) < s.n() && {
+            s.unpin(i as usize);
+            true
+        }
+    }) {
+        Some(true) => 1,
+        Some(false) => fail(&"node index out of range"),
+        None => fail(&"unknown simulation handle"),
+    }
+}
+
+/// Sets the temperature.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_reheat(handle: u32, alpha: f32) {
+    with_sim(handle, |s| s.reheat(alpha));
+}
+
+/// Releases a simulation.
+#[unsafe(no_mangle)]
+pub extern "C" fn sa_sim_drop(handle: u32) {
+    SIMS.with(|c| {
+        if let Some(slot) = c.borrow_mut().get_mut((handle as usize).wrapping_sub(1)) {
+            *slot = None;
+        }
+    });
 }

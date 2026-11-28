@@ -7,4 +7,4 @@
 - [Semantic Atlas engine](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/README.md): The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). It is compiled:
 - [Changelog](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/CHANGELOG.md): All notable changes to this project are documented in this file.
 - [WebAssembly ABI (version 1)](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ABI.md): The module exports plain C functions and its `memory`. It imports nothing. It is single-threaded.
-- [Architecture](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ARCHITECTURE.md): Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, Barnes-Hut force physics, and embedding inference. See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+- [Architecture](https://github.com/SemanticAtlas/semantic-atlas-engine/blob/main/docs/ARCHITECTURE.md): The model follows d3-force, so layouts behave like the graph views users know:

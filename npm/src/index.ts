@@ -33,6 +33,73 @@ interface Exports {
 	sa_csr_weights(handle: number): number;
 	sa_csr_drop(handle: number): void;
 	sa_rng_fill(seed: number, out: number, len: number): void;
+	sa_sim_default_params(out: number): void;
+	sa_sim_new(csr: number, params: number, seed: number): number;
+	sa_sim_set_params(handle: number, params: number): number;
+	sa_sim_step(handle: number, ticks: number): number;
+	sa_sim_alpha(handle: number): number;
+	sa_sim_energy(handle: number): number;
+	sa_sim_n(handle: number): number;
+	sa_sim_x(handle: number): number;
+	sa_sim_y(handle: number): number;
+	sa_sim_pin(handle: number, i: number, x: number, y: number): number;
+	sa_sim_unpin(handle: number, i: number): number;
+	sa_sim_reheat(handle: number, alpha: number): void;
+	sa_sim_drop(handle: number): void;
+}
+
+/** Parameters of the force simulation (see the engine's `physics` module). */
+export interface ForceParams {
+	/** Rest length of a link. */
+	linkDistance: number;
+	/** Multiplier of the default link strength 1 / min(degree). */
+	linkStrength: number;
+	/** Many-body strength: negative repels. */
+	charge: number;
+	/** Barnes-Hut accuracy; 0 computes every pair exactly. */
+	theta: number;
+	/** Pull towards the origin. */
+	center: number;
+	/** Share of the velocity lost at each tick. */
+	velocityDecay: number;
+	/** Temperature below which the simulation is stable. */
+	alphaMin: number;
+	/** Ticks to cool from 1 to alphaMin. */
+	coolingTicks: number;
+	/** Distances below this value are clamped in the many-body force. */
+	distanceMin: number;
+}
+
+const PARAM_KEYS: readonly (keyof ForceParams)[] = [
+	'linkDistance',
+	'linkStrength',
+	'charge',
+	'theta',
+	'center',
+	'velocityDecay',
+	'alphaMin',
+	'coolingTicks',
+	'distanceMin',
+];
+
+/** A running force simulation, owned by the engine until `dispose()`. */
+export interface Simulation {
+	readonly n: number;
+	/** Runs up to `ticks` ticks (fewer once stable); returns the temperature. */
+	step(ticks: number): number;
+	alpha(): number;
+	isStable(): boolean;
+	kineticEnergy(): number;
+	/** Copy of the positions. */
+	positions(): { x: Float32Array; y: Float32Array };
+	/** Copies the positions into `x` and `y` (length n), without allocating. */
+	positionsInto(x: Float32Array, y: Float32Array): void;
+	pin(i: number, x: number, y: number): void;
+	unpin(i: number): void;
+	reheat(alpha: number): void;
+	setParams(params: Partial<ForceParams>): void;
+	params(): ForceParams;
+	dispose(): void;
 }
 
 export interface Engine {
@@ -46,6 +113,9 @@ export interface Engine {
 	rngSequence(seed: number, length: number): Uint32Array;
 	/** Current size of the module's linear memory, in bytes. */
 	memoryBytes(): number;
+	defaultForceParams(): ForceParams;
+	/** Starts a force simulation on the links of `m` (use a symmetric matrix). */
+	createSimulation(m: CsrMatrix, params?: Partial<ForceParams>, seed?: number): Simulation;
 }
 
 type TypedArray = Uint32Array | Float32Array;
@@ -119,8 +189,87 @@ export async function loadEngine(source: BufferSource | WebAssembly.Module): Pro
 		}
 	};
 
+	const withParams = <R>(params: ForceParams, f: (ptr: number) => R): R => {
+		const values = Float32Array.from(PARAM_KEYS.map((k) => params[k]));
+		return withInputs([values], ([ptr]) => f(ptr!));
+	};
+
+	const defaultForceParams = (): ForceParams => {
+		const bytes = PARAM_KEYS.length * 4;
+		const ptr = x.sa_alloc(bytes);
+		if (ptr === 0) throw new Error('Engine out of memory');
+		try {
+			x.sa_sim_default_params(ptr);
+			const v = new Float32Array(x.memory.buffer, ptr, PARAM_KEYS.length);
+			// f32 values printed back with 7 significant digits (0.9 rather than 0.8999999761581421).
+			return Object.fromEntries(PARAM_KEYS.map((k, i) => [k, Number(v[i]!.toPrecision(7))])) as unknown as ForceParams;
+		} finally {
+			x.sa_free(ptr, bytes);
+		}
+	};
+
+	const createSimulation = (m: CsrMatrix, overrides: Partial<ForceParams> = {}, seed = 0): Simulation => {
+		let current: ForceParams = { ...defaultForceParams(), ...overrides };
+		const rows = new Uint32Array(m.targets.length);
+		for (let i = 0; i < m.n; i++) rows.fill(i, m.offsets[i]!, m.offsets[i + 1]!);
+		const csr = withInputs([rows, m.targets, m.weights], ([r, c, v]) => x.sa_csr_from_triplets(m.n, r!, c!, v!, rows.length));
+		if (csr === 0) throw new Error(lastError());
+		let handle: number;
+		try {
+			handle = withParams(current, (p) => x.sa_sim_new(csr, p, seed >>> 0));
+		} finally {
+			x.sa_csr_drop(csr);
+		}
+		if (handle === 0) throw new Error(lastError());
+		const n = x.sa_sim_n(handle);
+		let disposed = false;
+		const live = (): number => {
+			if (disposed) throw new Error('Simulation disposed');
+			return handle;
+		};
+		const check = (ok: number): void => {
+			if (ok === 0) throw new Error(lastError());
+		};
+		return {
+			n,
+			step: (ticks) => x.sa_sim_step(live(), Math.max(0, Math.floor(ticks))),
+			alpha: () => x.sa_sim_alpha(live()),
+			isStable() {
+				return x.sa_sim_alpha(live()) < current.alphaMin;
+			},
+			kineticEnergy: () => x.sa_sim_energy(live()),
+			positions() {
+				const h = live();
+				return {
+					x: new Float32Array(x.memory.buffer, x.sa_sim_x(h), n).slice(),
+					y: new Float32Array(x.memory.buffer, x.sa_sim_y(h), n).slice(),
+				};
+			},
+			positionsInto(outX, outY) {
+				const h = live();
+				outX.set(new Float32Array(x.memory.buffer, x.sa_sim_x(h), n));
+				outY.set(new Float32Array(x.memory.buffer, x.sa_sim_y(h), n));
+			},
+			pin: (i, px, py) => check(x.sa_sim_pin(live(), i, px, py)),
+			unpin: (i) => check(x.sa_sim_unpin(live(), i)),
+			reheat: (alpha) => x.sa_sim_reheat(live(), alpha),
+			setParams(params) {
+				const next = { ...current, ...params };
+				check(withParams(next, (p) => x.sa_sim_set_params(live(), p)));
+				current = next;
+			},
+			params: () => ({ ...current }),
+			dispose() {
+				if (!disposed) x.sa_sim_drop(handle);
+				disposed = true;
+			},
+		};
+	};
+
 	return {
 		abiVersion: version,
+		defaultForceParams,
+		createSimulation,
 		csrFromTriplets,
 		transpose: (m) => apply(m, (h) => x.sa_csr_transpose(h)),
 		symmetrize: (m) => apply(m, (h) => x.sa_csr_symmetrize(h)),

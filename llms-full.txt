@@ -9,7 +9,7 @@ The Rust compute engine of [Semantic Atlas](https://github.com/SemanticAtlas). I
 
 It holds everything numerically heavy: note graphs, nearest neighbours, clustering, centralities, projections, force physics, and the inference of embedding models. The application side (input contract, adapters, rendering, workers, interface) lives in TypeScript in [semantic-atlas-core](https://github.com/SemanticAtlas/semantic-atlas-core).
 
-> **Status: early development, not published yet.** Available today: CSR sparse graphs (build from triplets, transpose, symmetrize) and the seeded random generator. The WebAssembly module is about 42 KB (16 KB gzipped).
+> **Status: early development, not published yet.** Available today: CSR sparse graphs (build from triplets, transpose, symmetrize), the seeded random generator, and the 2D force simulation (Barnes-Hut). The WebAssembly module is about 75 KB (29 KB gzipped).
 
 ## Principles
 
@@ -57,8 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `graph::Csr`: weighted sparse matrices in CSR form, built from triplets (duplicates summed in a fixed order, inputs validated), `transpose`, `symmetrize` (self-loops removed), `total_weight`.
 - `rng::Rng`: xoshiro128** seeded with splitmix32, giving the same sequence as the TypeScript generator of `@semanticatlas/core`; unbiased bounded integers, floats, shuffle, saved state.
-- WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 42 KB.
-- npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes, with cross-language tests.
+- `physics::Simulation`: 2D force simulation modelled on d3-force (link springs, Barnes-Hut many-body repulsion, centre force, alpha cooling, pinning, reheating, live parameters), deterministic bit for bit; 2.7 ms per tick for 2,000 nodes in WebAssembly.
+- WebAssembly module with a plain C ABI (version 1), with no imports, SIMD enabled, reproducible build, about 75 KB (29 KB gzipped).
+- npm package `@semanticatlas/engine`: TypeScript loader taking the module bytes (`csrFromTriplets`, `transpose`, `symmetrize`, `rngSequence`, `createSimulation`), with cross-language tests.
 
 
 <!-- docs/ABI.md -->
@@ -87,6 +88,15 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 | `sa_csr_offsets(h)`, `sa_csr_targets(h)`, `sa_csr_weights(h)` | Pointers to the `n + 1` offsets, the `nnz` targets and the `nnz` weights |
 | `sa_csr_drop(h)` | Releases a matrix |
 | `sa_rng_fill(seed, out, len)` | First `len` outputs of the generator (cross-language checks) |
+| `sa_sim_default_params(out)` | Writes the 9 default parameters (`f32`) |
+| `sa_sim_new(csr, params, seed) -> handle` | Force simulation on the links of matrix `csr`; `params` points to 9 `f32` (`link_distance, link_strength, charge, theta, center, velocity_decay, alpha_min, cooling_ticks, distance_min`), or 0 for the defaults |
+| `sa_sim_set_params(h, params) -> 1/0` | Replaces the parameters |
+| `sa_sim_step(h, ticks) -> alpha` | Runs up to `ticks` ticks (fewer once stable); −1 for an unknown handle |
+| `sa_sim_alpha(h)`, `sa_sim_energy(h)` | Temperature (`f32`), kinetic energy (`f64`) |
+| `sa_sim_n(h)`, `sa_sim_x(h)`, `sa_sim_y(h)` | Number of nodes, pointers to the `n` positions (valid until the next call on `h`) |
+| `sa_sim_pin(h, i, x, y) -> 1/0`, `sa_sim_unpin(h, i) -> 1/0` | Fixes or releases node `i` |
+| `sa_sim_reheat(h, alpha)` | Sets the temperature |
+| `sa_sim_drop(h)` | Releases a simulation |
 
 
 <!-- docs/ARCHITECTURE.md -->
@@ -95,11 +105,24 @@ The module exports plain C functions and its `memory`. It imports nothing. It is
 
 | Crate or folder | Role |
 |---|---|
-| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng` |
+| `crates/engine` | Pure Rust library, with no platform code: `graph` (CSR), `rng`, `physics` (2D force simulation) |
 | `crates/engine-wasm` | WebAssembly bindings with a plain C ABI ([ABI.md](ABI.md)) |
 | `npm/` | Package `@semanticatlas/engine`: TypeScript loader and the built `engine.wasm` |
 
-Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, Barnes-Hut force physics, and embedding inference. See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
+## Force simulation (`physics`)
+
+The model follows d3-force, so layouts behave like the graph views users know:
+
+- links pull towards `link_distance`, with a strength of `1 / min(degree)` times `link_strength`; the correction is shared according to the degrees;
+- nodes repel with a force proportional to `charge / distance`. A Barnes-Hut quadtree approximates a cell of width `w` at distance `d` when `w / d < theta`, and `theta = 0` is exact;
+- a centre force pulls towards the origin, and velocity decays at each tick;
+- the temperature `alpha` falls from 1 to `alpha_min` in `cooling_ticks` ticks. Once stable, the simulation no longer moves until it is reheated, so it costs nothing at rest.
+
+Nodes start on a phyllotaxis spiral, which is deterministic. The seed only drives the tiny moves that separate coincident nodes. Everything is computed in `f32` in a fixed order, so the same input gives the same positions bit for bit. Measured in WebAssembly (Node 24, one core): 2.7 ms per tick for 2,000 nodes.
+
+Tests cover: determinism, cooling within `cooling_ticks`, kinetic energy decreasing on at least 95 % of the ticks once `alpha < 0.3`, link distance, repulsion, Barnes-Hut against exact forces, pinning and reheating, the centre force, empty and single-node graphs, and no NaN on random graphs with coincident nodes.
+
+Planned modules: nearest neighbours (exact and HNSW), Leiden with consensus, centralities, t-SNE, UMAP and PaCMAP, 3D physics, and embedding inference (Candle, see spike S1 in semantic-atlas-core). See [the specification](https://github.com/SemanticAtlas/semantic-atlas/blob/main/docs/SPEC.md).
 
 ## Build settings
 
